@@ -1,0 +1,46 @@
+# Integrar suas contas na Estrutura Digital Free
+
+## Firebase e hospedagem
+
+1. Crie um Firebase próprio, com Firestore em modo nativo. Publique `firestore.rules` e `firestore.indexes.json` no projeto. Configure os buckets da instalação se usar uploads.
+2. Use as credenciais de serviço do próprio projeto no backend. Preencha as variáveis de `backend/.env.example`, incluindo `GOOGLE_PROJECT_ID`, `FRONTEND_URL`, `PUBLIC_API_ORIGIN` e `ALLOWED_ORIGINS`. Gere chaves exclusivas para sessão e criptografia. Em produção, configure as variáveis no ambiente protegido do servidor e deixe `FIRESTORE_EMULATOR_HOST` ausente.
+3. Rode `npm ci --prefix backend`, `npm --prefix backend run build -- --noEmitOnError` e `NODE_ENV=production npm --prefix backend start`. Crie o administrador com `npm run admin:init` usando a configuração dessa instância.
+4. Rode `npm ci` e `npm run build`. Hospede `dist/` como site estático, com fallback para `index.html` nas rotas do aplicativo. Se usar um único domínio, encaminhe `/api/` ao backend. Em domínios separados, compile com `VITE_API_BASE_URL` apontando para a URL HTTPS da API terminada em `/api/v1` e autorize a origem do painel no backend.
+
+## Resend e Brevo
+
+As duas conexões podem ficar salvas. O provedor ativo envia e-mails de acesso e recuperação de senha. A troca é feita no painel.
+
+- **Resend.** Adicione um domínio ou subdomínio seu, publique os registros DNS indicados e espere pelo status verificado. Gere uma chave com permissão **Sending access**. Em **Integrações → E-mail transacional → Resend**, preencha a chave, o nome e um e-mail do domínio verificado. Clique em **Salvar** e **Enviar teste**. O teste vai para o e-mail do administrador logado. [Domínios no Resend](https://resend.com/docs/dashboard/domains/introduction) · [Chaves no Resend](https://resend.com/docs/dashboard/api-keys/introduction)
+- **Brevo.** Autentique o domínio e cadastre o endereço como remetente no Brevo. Em **SMTP & API → API Keys**, gere uma chave. Em **Integrações → E-mail transacional → Brevo**, preencha a chave, o nome e o e-mail do remetente cadastrado. Clique em **Salvar** e **Enviar teste**. [Remetentes no Brevo](https://developers.brevo.com/docs/getting-started-with-senders-and-domains) · [Chaves no Brevo](https://developers.brevo.com/docs/api-key-authentication)
+
+Confira os dois testes na caixa de entrada do administrador e clique em **Usar para envios** no provedor escolhido. Faça uma compra de teste para confirmar o envio do acesso que o aluno receberá. O aluno entra pelo link recebido. Em **Meu Perfil → Segurança**, pode criar uma senha para os próximos logins.
+
+## Checkout do Mercado Pago
+
+1. Crie uma aplicação na sua conta do Mercado Pago Developers. Comece no ambiente de teste, com a Public Key e o Access Token dessa aplicação.
+2. Abra **Integrações → Mercado Pago**. Preencha as chaves, marque **Ambiente de teste** e clique em **Testar e salvar**.
+3. Cadastre a **URL de notificações** exibida no painel na sua aplicação do Mercado Pago. Configure `MP_WEBHOOK_SIGNING_SECRET` no backend com a chave de assinatura da aplicação. [Webhooks do Checkout Transparente](https://www.mercadopago.com.br/developers/en/docs/checkout-api-payments/additional-content/your-integrations/notifications/webhooks)
+4. Em **Projetos** e **Produtos**, cadastre seu conteúdo, crie uma oferta e abra o checkout. Faça uma compra de teste e confirme o pedido, o webhook e o acesso na área do aluno.
+
+## Criar o app e conectar o Meta Ads
+
+O agente deve abrir os painéis e executar os passos abaixo com os acessos autorizados. O titular assume a tela quando a Meta exigir login, código de verificação, consentimento, acesso ao portfólio ou revisão da empresa. Retome a partir da última etapa concluída. Oriente por uma ação de cada vez quando precisar da pessoa.
+
+1. Abra o [painel de criação de apps da Meta](https://developers.facebook.com/apps/creation/) com o titular já autenticado. Confira o portfólio empresarial que tem as contas de anúncios. Se o acesso estiver bloqueado, deixe aberta a tela para entrar ou liberar a função necessária ao perfil. Crie o app nesse portfólio com o caso de uso de anúncios que habilita a Marketing API. Use o contato do titular e configure o login disponível para o app. [Criação do app na Meta](https://developers.facebook.com/documentation/development/create-an-app)
+2. No painel do app, confirme as permissões `ads_read` e `business_management`, solicitadas por esta edição para ler métricas e listar os ativos empresariais. Em **Configurações do OAuth**, cadastre como redirecionamento válido a URL HTTPS pública da API terminada em `/api/v1/skyads/meta/callback`. Use a URL exata da instalação em `META_REDIRECT_URI`. Se a Meta exigir revisão ou acesso adicional para o perfil que vai operar, avance no que estiver disponível e deixe para o titular a confirmação exigida. [Redirecionamento OAuth na Meta](https://developers.facebook.com/docs/facebook-business-extension/fbe/get-started/business-login/)
+3. Copie o App ID e o App Secret do painel da Meta diretamente para `META_APP_ID` e `META_APP_SECRET` no ambiente protegido do backend. Use a chave `META_TOKEN_ENCRYPTION_KEY` local gerada pelo setup. Preserve o segredo fora do chat, dos arquivos rastreados, do frontend e das saídas do terminal. Reinicie a API e confira `/health`.
+4. Abra **Anúncios → Contas → Conectar com Meta Ads**. Prepare o popup para o titular entrar e aprovar as permissões. Quando o browser voltar ao painel, selecione as contas correspondentes ao portfólio daquela instalação, sincronize e carregue **Anúncios → Dashboard**. O servidor recebe o token de anúncios após a autorização OAuth e o guarda criptografado. A caixa de login da Meta é o único ponto de entrada para essa autorização. [Marketing API](https://developers.facebook.com/documentation/ads-commerce/marketing-api)
+5. Se a conta não aparecer, confira no portfólio se o perfil que fez login tem acesso ao ativo. Se a conexão falhar, confira a URL de retorno, o estado do app e as permissões antes de tentar novamente. Informe ao titular só a etapa de aprovação que estiver pendente. Valide conta, período e métricas após sincronizar.
+
+## Rastreamento e token do Pixel
+
+1. Em **Projetos**, abra o menu do projeto e selecione **Tracking**. Copie o script para a página de vendas e configure as URLs com UTMs. Use o diagnóstico da tela de tracking para testar a coleta.
+2. Para enviar eventos pela API de Conversões, abra o **Gerenciador de Eventos** com a permissão do titular. Selecione o Pixel do projeto, abra **Configurações → API de Conversões → Configurar manualmente** e gere o token de acesso. Preencha **Tracking → Pixels** com o ID do Pixel e o token da API de Conversões. Esse token serve para eventos do Pixel. A autorização OAuth da seção de anúncios é feita separadamente pelo botão **Conectar com Meta Ads**. [Token da API de Conversões](https://developers.facebook.com/documentation/ads-commerce/conversions-api/get-started)
+3. Salve e teste um evento real de validação em uma página ou oferta de teste autorizada. Confira a chegada no Gerenciador de Eventos e informe o resultado, sem incluir o token.
+
+## Domínio público do checkout
+
+Abra **Admin → Projetos → Configurações → Domínios** e salve o subdomínio de pagamentos da sua empresa depois de configurar DNS e HTTPS. `pay.estruturadigital-free.example.invalid` é um exemplo reservado. Troque-o pelo endereço real da sua instalação. Autorize esse endereço em `ALLOWED_ORIGINS` se o backend estiver em outro domínio.
+
+Sirva os arquivos do build também no domínio de pagamento. Encaminhe `/checkout/:id` ao backend para gerar a prévia de compartilhamento. O backend usa `FRONTEND_URL` para carregar o HTML do build. Teste primeiro com uma oferta inexistente. A página deve informar que o checkout está indisponível e mostrar apenas a identidade padrão do Estrutura Digital Free. Cadastre seu próprio produto e oferta e confirme que só essa oferta fornece a imagem, o nome e a descrição da prévia.

@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <link rel="icon" href="/estrutura-icon.svg" type="image/svg+xml" />
+    <title>Estrutura Digital Free - Plataforma de Produtos Digitais</title>
+
+    <!-- PWA — fallback estático VÁLIDO; /manifest.json não existe e caía no
+         catch-all do SPA (HTML → "Manifest: Syntax error"). O manifest por
+         tenant é aplicado no boot pelo main.tsx (applyTenantBrandingHead). -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Estrutura Digital Free" />
+    <link rel="apple-touch-icon" href="/estrutura-icon-192.png" />
+    <meta name="description" content="Crie, gerencie e monetize seus cursos online e produtos digitais com a Estrutura Digital Free." />
+    <meta name="author" content="Estrutura Digital Free" />
+
+    <meta property="og:title" content="Estrutura Digital Free - Plataforma de Produtos Digitais" />
+    <meta property="og:description" content="Sua área de membros profissional em minutos." />
+    <meta property="og:type" content="website" />
+
+    <meta name="twitter:card" content="summary_large_image" />
+  </head>
+
+  <body>
+    <div id="root"></div>
+    <script>
+      window.addEventListener('error', function (e) {
+        var r = document.getElementById('root');
+        if (!r || r.childElementCount) return;
+        r.innerHTML = '<p style="color:#fff;font-family:sans-serif;padding:24px;white-space:pre-wrap">' +
+          String((e.error && e.error.stack) || e.message || e) + '</p>';
+      });
+      window.addEventListener('unhandledrejection', function (e) {
+        var r = document.getElementById('root');
+        if (!r || r.childElementCount) return;
+        r.innerHTML = '<p style="color:#fff;font-family:sans-serif;padding:24px;white-space:pre-wrap">' +
+          String(e.reason && e.reason.stack || e.reason) + '</p>';
+      });
+    </script>
+    <script>
+      // Auto-recuperação de cache envenenado (incidente jul/2026): se o app não
+      // montar em 12s, desregistra service workers, limpa TODOS os caches e
+      // recarrega UMA vez (guard em sessionStorage evita loop). Sem isso, um SW
+      // servindo bundle podre deixa o aluno preso na tela branca sem saída.
+      (function () {
+        try {
+          var n = parseInt(sessionStorage.getItem('estruturadigital:sw_recovered') || '0', 10);
+          if (n >= 3) return;
+        } catch (e) {
+          return;
+        }
+        setTimeout(function () {
+          var root = document.getElementById('root');
+          if (root && root.childElementCount > 0) return; // app montou — tudo certo
+          try {
+            var n = parseInt(sessionStorage.getItem('estruturadigital:sw_recovered') || '0', 10);
+            sessionStorage.setItem('estruturadigital:sw_recovered', String(n + 1));
+          } catch (e) {}
+          var reload = function () { location.reload(); };
+          var tasks = [];
+          if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+            tasks.push(
+              navigator.serviceWorker.getRegistrations().then(function (regs) {
+                return Promise.all(regs.map(function (r) { return r.unregister(); }));
+              })
+            );
+          }
+          if (window.caches && caches.keys) {
+            tasks.push(
+              caches.keys().then(function (keys) {
+                return Promise.all(keys.map(function (k) { return caches.delete(k); }));
+              })
+            );
+          }
+          Promise.all(tasks).then(reload, reload);
+        }, 12000);
+      })();
+    </script>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
