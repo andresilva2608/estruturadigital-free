@@ -12,6 +12,12 @@
   :root {
     color-scheme: dark;
 
+    --dashboard-canvas: 213 37% 10%;
+    --dashboard-teal: 167 68% 55%;
+    --dashboard-blue: 215 92% 72%;
+    --dashboard-violet: 264 90% 77%;
+    --dashboard-amber: 39 94% 65%;
+
     --background: 190.4 56.1% 8.0%;
     --foreground: 114.0 50.0% 96.1%;
     --card: 188.3 52.9% 13.3%;
@@ -90,6 +96,12 @@
   .light {
     color-scheme: light;
 
+    --dashboard-canvas: 222 43% 98%;
+    --dashboard-teal: 166 77% 30%;
+    --dashboard-blue: 215 80% 46%;
+    --dashboard-violet: 264 73% 55%;
+    --dashboard-amber: 32 90% 38%;
+
     --background: 114.0 50.0% 96.1%;
     --foreground: 188.3 52.9% 13.3%;
     --card: 0.0 0.0% 100.0%;
@@ -154,6 +166,11 @@
 }
 
 @layer components {
+  .admin-main:has(> .dashboard-page) {
+    min-height: calc(100dvh - 4rem - env(safe-area-inset-top, 0px));
+    background-color: hsl(var(--dashboard-canvas));
+  }
+
   .glass {
     @apply bg-card/80 backdrop-blur-xl border border-border/50;
   }

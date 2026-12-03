@@ -214,24 +214,14 @@ export function AppSidebar({ collapsed, setCollapsed, mobileOpen, setMobileOpen 
           !isMobile || mobileOpen ? "translate-x-0" : "-translate-x-full"
         )}
       >
-        {/* Logo */}
-        <div className="flex header-safe items-center justify-between border-b border-border px-4">
-          <Link to="/admin" onClick={handleNavigate} className="flex items-center gap-2">
-            <img src="/estrutura-icon.svg" alt="" className="h-9 w-9" />
-            <AnimatePresence>
-              {!effectiveCollapsed && (
-                <motion.div
-                  initial={{ opacity: 0, width: 0 }}
-                  animate={{ opacity: 1, width: "auto" }}
-                  exit={{ opacity: 0, width: 0 }}
-                  className="overflow-hidden"
-                >
-                  <span className="font-display text-lg font-bold gradient-text">
-                    ESTRUTURA DIGITAL
-                  </span>
-                </motion.div>
-              )}
-            </AnimatePresence>
+        <div className={cn("relative flex header-safe items-center justify-between border-b border-border px-4", effectiveCollapsed && "justify-center")}>
+          <Link to="/admin" onClick={handleNavigate} aria-label="Estrutura Digital" className="flex min-w-0 items-center gap-2">
+            <img src="/estrutura-icon.svg" alt="" className="size-8 shrink-0" />
+            {!effectiveCollapsed && (
+              <span className="whitespace-nowrap font-display text-[16px] font-bold leading-none tracking-tight text-foreground">
+                Estrutura Digital
+              </span>
+            )}
           </Link>
           {isMobile ? (
             <Button
@@ -247,7 +237,10 @@ export function AppSidebar({ collapsed, setCollapsed, mobileOpen, setMobileOpen 
             <Button
               variant="ghost"
               size="icon"
-              className="h-8 w-8 shrink-0"
+              className={cn(
+                "size-8 shrink-0",
+                collapsed && "absolute -right-3 z-10 size-6 rounded-full border border-border bg-sidebar shadow-sm"
+              )}
               onClick={() => setCollapsed(!collapsed)}
               aria-label={collapsed ? "Expandir menu" : "Recolher menu"}
             >

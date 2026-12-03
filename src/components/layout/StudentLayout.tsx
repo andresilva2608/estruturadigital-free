@@ -358,9 +358,7 @@ export function StudentLayout() {
               {logoUrl ? (
                 <img src={logoUrl} alt={projectName} className="h-9 max-w-[160px] object-contain" />
               ) : (
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-secondary">
-                  <img src="/estrutura-icon.svg" alt="" className="h-5 w-5" />
-                </div>
+                <img src="/estrutura-icon.svg" alt="" className="size-9 shrink-0" />
               )}
               {!logoUrl && (
                 <span className="font-display text-lg font-bold gradient-text hidden md:inline">

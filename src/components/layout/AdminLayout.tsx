@@ -35,7 +35,7 @@ export function AdminLayout() {
       />
       <div className={cn("transition-all duration-300", collapsed ? "md:pl-[72px]" : "md:pl-[260px]")}>
         <Header onMenuClick={() => setMobileOpen(true)} />
-        <main className="p-6">
+        <main className="admin-main p-6">
           <ErrorBoundary>
             <Outlet />
           </ErrorBoundary>

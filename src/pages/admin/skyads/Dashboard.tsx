@@ -36,7 +36,7 @@ export default function AdsDashboard() {
     }
   }
 
-  return <div className="p-page page-stack space-y-6">
+  return <div className="dashboard-page p-page page-stack space-y-6">
     <header className="page-heading flex flex-wrap items-center justify-between gap-4">
       <div><h1 className="page-title font-display text-2xl font-bold sm:text-3xl">Meta Ads</h1><p className="text-sm text-muted-foreground">Desempenho das suas contas de anúncios</p></div>
       <div className="flex flex-wrap items-center gap-2">
@@ -58,14 +58,14 @@ export default function AdsDashboard() {
     {(dashboard.isError || refreshError) && <p role="alert" className="text-sm text-destructive">Não foi possível atualizar os anúncios. Confira a conexão e tente outra conta ou período.</p>}
     {metrics?.warning && <p role="status" className="text-sm text-muted-foreground">A Meta não retornou todos os dados. Os gráficos exibem os dados já sincronizados.</p>}
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      <StatCard title="Investimento" value={value(metrics?.kpis.spend, money)} icon={DollarSign} variant="primary" />
-      <StatCard title="Impressões" value={value(metrics?.kpis.impressions)} icon={Eye} />
-      <StatCard title="Cliques" value={value(metrics?.kpis.clicks)} icon={MousePointer2} />
-      <StatCard title="Compras atribuídas" value={value(metrics?.kpis.purchases)} icon={ShoppingBag} variant="success" />
+      <StatCard title="Investimento" value={value(metrics?.kpis.spend, money)} icon={DollarSign} accent="violet" />
+      <StatCard title="Impressões" value={value(metrics?.kpis.impressions)} icon={Eye} accent="blue" />
+      <StatCard title="Cliques" value={value(metrics?.kpis.clicks)} icon={MousePointer2} accent="amber" />
+      <StatCard title="Compras atribuídas" value={value(metrics?.kpis.purchases)} icon={ShoppingBag} accent="teal" />
     </div>
     <div className="grid gap-4 xl:grid-cols-2">
-      <MetricChart title="Investimento por dia" data={metrics?.daily.map(row => ({ date: row.date, value: row.spend }))} format={money} loading={dashboard.isPending} error={dashboard.isError} />
-      <MetricChart title="Cliques por dia" data={metrics?.daily.map(row => ({ date: row.date, value: row.clicks }))} format={count} loading={dashboard.isPending} error={dashboard.isError} color="secondary" />
+      <MetricChart title="Investimento por dia" data={metrics?.daily.map(row => ({ date: row.date, value: row.spend }))} format={money} loading={dashboard.isPending} error={dashboard.isError} accent="violet" />
+      <MetricChart title="Cliques por dia" data={metrics?.daily.map(row => ({ date: row.date, value: row.clicks }))} format={count} loading={dashboard.isPending} error={dashboard.isError} accent="amber" />
     </div>
   </div>;
 }

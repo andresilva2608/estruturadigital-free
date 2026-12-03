@@ -54,8 +54,8 @@ export default function Index() {
           <nav className="flex items-center justify-between mb-20">
             <div className="flex items-center gap-2">
               <img src="/estrutura-icon.svg" alt="" className="h-10 w-10" />
-              <span className="font-display text-xl font-bold gradient-text">
-                ESTRUTURA DIGITAL
+              <span className="whitespace-nowrap font-display text-base font-bold leading-none tracking-tight">
+                Estrutura Digital
               </span>
             </div>
             <div className="flex items-center gap-4">
@@ -281,8 +281,8 @@ export default function Index() {
         <div className="container mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-2">
             <img src="/estrutura-icon.svg" alt="" className="h-8 w-8" />
-            <span className="font-display font-bold gradient-text">
-              ESTRUTURA DIGITAL
+            <span className="whitespace-nowrap font-display text-base font-bold leading-none tracking-tight">
+              Estrutura Digital
             </span>
           </div>
           <p className="text-sm text-muted-foreground">

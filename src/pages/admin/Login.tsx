@@ -124,8 +124,8 @@ export default function AdminLogin() {
         >
           <div className="lg:hidden flex items-center gap-2 mb-8 justify-center">
             <img src="/estrutura-icon.svg" alt="" className="h-10 w-10" />
-            <span className="font-display text-xl font-bold gradient-text">
-              ESTRUTURA DIGITAL
+            <span className="whitespace-nowrap font-display text-base font-bold leading-none tracking-tight">
+              Estrutura Digital
             </span>
           </div>
 
