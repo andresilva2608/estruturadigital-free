@@ -2,6 +2,8 @@
 
 Área de membros, checkout com Mercado Pago, rastreamento e painel Meta Ads. O painel geral acompanha vendas, receita e clientes. O painel de anúncios mostra desempenho por conta e período.
 
+[Veja as telas da Estrutura Digital Free](docs/GUIA-VISUAL.md).
+
 ## Instalar com um agente
 
 Envie esta instrução ao agente junto do link do repositório.
