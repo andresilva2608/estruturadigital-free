@@ -10,8 +10,8 @@ router.get('/manifest', async (req: Request, res: Response) => {
 
   let name = 'Área de Membros';
   let logoUrl: string | null = null;
-  let themeColor = '#0f172a';
-  let backgroundColor = '#0f172a';
+  let themeColor = '#102f34';
+  let backgroundColor = '#091c20';
 
   const normalizeHex = (value: unknown): string | null => {
     if (typeof value !== 'string') return null;

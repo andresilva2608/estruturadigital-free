@@ -68,7 +68,7 @@ export default function AdminLogin() {
     <div className="min-h-screen flex">
       {/* Left Side - Image/Branding */}
       <div className="hidden lg:flex lg:w-1/2 relative overflow-hidden">
-        <div className="absolute inset-0 bg-gradient-to-br from-primary via-primary/80 to-secondary" />
+        <div className="absolute inset-0 bg-[image:var(--gradient-login)]" />
         <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAiIGhlaWdodD0iNDAiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PGNpcmNsZSBjeD0iMjAiIGN5PSIyMCIgcj0iMSIgZmlsbD0icmdiYSgyNTUsMjU1LDI1NSwwLjEpIi8+PC9zdmc+')] opacity-50" />
         
         <div className="absolute top-20 left-20 w-32 h-32 bg-white/10 rounded-full blur-3xl animate-pulse" />
@@ -123,9 +123,7 @@ export default function AdminLogin() {
           className="w-full max-w-md"
         >
           <div className="lg:hidden flex items-center gap-2 mb-8 justify-center">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-secondary">
-              <img src="/estrutura-icon.svg" alt="" className="h-5 w-5" />
-            </div>
+            <img src="/estrutura-icon.svg" alt="" className="h-10 w-10" />
             <span className="font-display text-xl font-bold gradient-text">
               ESTRUTURA DIGITAL
             </span>

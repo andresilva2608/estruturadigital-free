@@ -3,15 +3,49 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#070d1a" />
+  <meta name="theme-color" content="#102f34" />
+  <link rel="icon" href="/estrutura-icon.svg" type="image/svg+xml" />
+  <script>
+    let light = matchMedia("(prefers-color-scheme: light)").matches;
+    try {
+      const mode = localStorage.getItem("estruturadigital-theme");
+      if (mode === "dark" || mode === "light") light = mode === "light";
+    } catch {}
+    if (light) {
+      document.documentElement.classList.add("light");
+      document.querySelector('meta[name="theme-color"]').content = "#f1faf0";
+    }
+  </script>
   <title>Você está offline — Estrutura Digital Free</title>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
+    :root {
+      color-scheme: dark;
+      --background: #091c20;
+      --foreground: #f1faf0;
+      --muted: #a6c1b8;
+      --primary: #c5ef69;
+      --primary-text: #102f34;
+      --surface: #102f34;
+      --border: #2b4d51;
+    }
+
+    .light {
+      color-scheme: light;
+      --background: #f1faf0;
+      --foreground: #102f34;
+      --muted: #47635e;
+      --primary: #18565a;
+      --primary-text: #ffffff;
+      --surface: #ffffff;
+      --border: #c5d8cf;
+    }
+
     html, body {
       height: 100%;
-      background-color: #070d1a;
-      color: #f8fafc;
+      background-color: var(--background);
+      color: var(--foreground);
       font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
       -webkit-font-smoothing: antialiased;
     }
@@ -41,8 +75,8 @@
       width: 88px;
       height: 88px;
       border-radius: 20px;
-      background: linear-gradient(135deg, rgba(99,102,241,0.15) 0%, rgba(139,92,246,0.10) 100%);
-      border: 1px solid rgba(99,102,241,0.25);
+      background: var(--surface);
+      border: 1px solid var(--border);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -65,20 +99,20 @@
     h1 {
       font-size: 1.375rem;
       font-weight: 700;
-      color: #f8fafc;
+      color: var(--foreground);
       letter-spacing: -0.01em;
     }
 
     p {
       font-size: 0.9375rem;
-      color: #94a3b8;
+      color: var(--muted);
       line-height: 1.6;
     }
 
     .divider {
       width: 40px;
       height: 2px;
-      background: linear-gradient(90deg, #6366f1, #8b5cf6);
+      background: var(--primary);
       border-radius: 2px;
       margin: 4px 0;
     }
@@ -88,8 +122,8 @@
       padding: 12px 28px;
       border: none;
       border-radius: 10px;
-      background: linear-gradient(135deg, #6366f1, #8b5cf6);
-      color: #fff;
+      background: var(--primary);
+      color: var(--primary-text);
       font-size: 0.9375rem;
       font-weight: 600;
       cursor: pointer;
@@ -105,7 +139,7 @@
     .status {
       margin-top: 4px;
       font-size: 0.8125rem;
-      color: #64748b;
+      color: var(--muted);
     }
   </style>
 </head>
@@ -113,7 +147,7 @@
   <div class="card">
     <div class="icon-wrapper">
       <!-- WiFi-off SVG inline -->
-      <svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="rgba(99,102,241,0.85)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
         <line x1="1" y1="1" x2="23" y2="23"/>
         <path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"/>
         <path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"/>

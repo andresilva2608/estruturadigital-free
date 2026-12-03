@@ -1,3 +1,4 @@
+import { contrastForegroundHSL } from "@/lib/tenant-theme";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useParams, useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import { useCheckoutData, useProcessPayment, useClaimFree, useOrderStatus } from "@/hooks/usePayments";
@@ -227,24 +228,6 @@ export default function Checkout() {
   // SPA). No PWA standalone não existe a seta do navegador, então sem isso o aluno
   // fica preso. Em acesso direto (anúncio/link externo) location.key === "default".
   const canGoBack = location.key !== "default";
-
-  useEffect(() => {
-    // Mantém os controles do navegador/PWA legíveis mesmo quando a identidade
-    // visual do checkout usa amarelo ou uma imagem clara.
-    let theme = document.querySelector('meta[name="theme-color"]') as HTMLMetaElement | null;
-    const created = !theme;
-    if (!theme) {
-      theme = document.createElement('meta');
-      theme.name = 'theme-color';
-      document.head.appendChild(theme);
-    }
-    const previous = theme.content;
-    theme.content = '#111827';
-    return () => {
-      if (created) theme?.remove();
-      else if (theme) theme.content = previous;
-    };
-  }, []);
 
   const storedTouch = useMemo(() => {
     try {
@@ -483,7 +466,8 @@ export default function Checkout() {
   const pePurchase: boolean = (projectEventFlags.Purchase !== false) && (pixelEventsConfig.purchase ?? true);
   const pePlaceAnOrder: boolean = (projectEventFlags.Purchase !== false) && (pixelEventsConfig.placeAnOrder ?? true);
 
-  const primaryColor = config.primaryColor || "#22C55E";
+  const primaryColor = config.primaryColor;
+  const primaryForeground = primaryColor ? `hsl(${contrastForegroundHSL(primaryColor)})` : undefined;
   const maxInstallments = config.paymentSettings?.installments || offer?.installments || 12;
   const rawConfigPixDiscount = config.paymentSettings?.pixDiscount;
   const rawOfferPixDiscount = offer?.pixDiscount;
@@ -920,19 +904,19 @@ export default function Checkout() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
       </div>
     );
   }
 
   if (loadError || !checkoutData) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
-        <div className="bg-white rounded-lg shadow-sm border p-8 text-center max-w-md">
-          <AlertCircle className="h-12 w-12 text-red-500 mx-auto mb-4" />
-          <h2 className="text-xl font-bold text-gray-900 mb-2">Checkout não encontrado</h2>
-          <p className="text-gray-600">Este link de checkout é inválido ou expirou.</p>
+      <div className="min-h-screen bg-background flex items-center justify-center p-4">
+        <div className="bg-card rounded-lg shadow-sm border p-8 text-center max-w-md">
+          <AlertCircle className="h-12 w-12 text-destructive mx-auto mb-4" />
+          <h2 className="text-xl font-bold text-foreground mb-2">Checkout não encontrado</h2>
+          <p className="text-muted-foreground">Este link de checkout é inválido ou expirou.</p>
         </div>
       </div>
     );
@@ -944,18 +928,18 @@ export default function Checkout() {
 
   if (pixData) {
     return (
-      <div className="min-h-screen bg-gray-50" style={{ colorScheme: "light" }}>
+      <div className="min-h-screen bg-background">
         <div className="max-w-xl mx-auto pt-6 pb-12 px-4">
           {/* Security bar */}
-          <div className="bg-green-600 text-white text-center py-2 px-4 rounded-t-lg text-sm flex items-center justify-center gap-2">
+          <div className="bg-primary text-primary-foreground text-center py-2 px-4 rounded-t-lg text-sm flex items-center justify-center gap-2">
             <Lock className="h-4 w-4" />
             Ambiente 100% seguro
           </div>
 
-          <div className="bg-white rounded-b-lg shadow-sm border p-6 space-y-6">
+          <div className="bg-card rounded-b-lg shadow-sm border p-6 space-y-6">
             <div className="text-center">
-              <h2 className="text-xl font-bold text-gray-900 mb-2">Pagamento via PIX</h2>
-              <p className="text-gray-600 text-sm">
+              <h2 className="text-xl font-bold text-foreground mb-2">Pagamento via PIX</h2>
+              <p className="text-muted-foreground text-sm">
                 Escaneie o QR Code ou copie o código para pagar
               </p>
             </div>
@@ -973,16 +957,16 @@ export default function Checkout() {
 
             {/* Copy code */}
             <div className="space-y-2">
-              <label className="text-sm font-medium text-gray-700">Código PIX (copia e cola)</label>
+              <label className="text-sm font-medium text-foreground">Código PIX (copia e cola)</label>
               <div className="flex gap-2">
                 <input
                   value={pixData.qrCode}
                   readOnly
-                  className="flex-1 px-3 py-2 bg-gray-50 text-gray-900 border border-gray-300 rounded-md text-xs font-mono"
+                  className="flex-1 px-3 py-2 bg-background text-foreground border border-input rounded-md text-xs font-mono"
                 />
                 <button
                   onClick={handleCopyPix}
-                  className="px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 flex items-center gap-2 text-sm font-medium shrink-0"
+                  className="px-4 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90 flex items-center gap-2 text-sm font-medium shrink-0"
                 >
                   {copiedPix ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                   {copiedPix ? "Copiado!" : "Copiar"}
@@ -996,31 +980,31 @@ export default function Checkout() {
                 href={pixData.ticketUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="block w-full text-center py-3 bg-green-600 text-white rounded-lg font-medium hover:bg-green-700 transition-colors"
+                className="block w-full text-center py-3 bg-primary text-primary-foreground rounded-lg font-medium hover:bg-primary/90 transition-colors"
               >
                 Abrir Pagamento PIX
               </a>
             )}
 
             {/* Status */}
-            <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 text-center">
-              <div className="flex items-center justify-center gap-2 text-yellow-700">
+            <div className="bg-warning/10 border border-warning/30 rounded-lg p-4 text-center">
+              <div className="flex items-center justify-center gap-2 text-warning">
                 <Loader2 className="h-4 w-4 animate-spin" />
                 <span className="font-medium text-sm">Aguardando pagamento...</span>
               </div>
-              <p className="text-yellow-600 text-xs mt-1">
+              <p className="text-warning text-xs mt-1">
                 O pagamento será confirmado automaticamente
               </p>
             </div>
 
             {/* Amount */}
             <div className="text-center border-t pt-4">
-              <p className="text-gray-600 text-sm">Valor a pagar:</p>
-              <p className="text-2xl font-bold text-gray-900">
+              <p className="text-muted-foreground text-sm">Valor a pagar:</p>
+              <p className="text-2xl font-bold text-foreground">
                 R$ {formatCurrency(total)}
               </p>
               {pixDiscount > 0 && (
-                <p className="text-green-600 text-sm font-medium">
+                <p className="text-primary text-sm font-medium">
                   {pixDiscount}% de desconto aplicado no PIX
                 </p>
               )}
@@ -1037,42 +1021,42 @@ export default function Checkout() {
 
   if (boletoData) {
     return (
-      <div className="min-h-screen bg-gray-50" style={{ colorScheme: "light" }}>
+      <div className="min-h-screen bg-background">
         <div className="max-w-xl mx-auto pt-6 pb-12 px-4">
-          <div className="bg-green-600 text-white text-center py-2 px-4 rounded-t-lg text-sm flex items-center justify-center gap-2">
+          <div className="bg-primary text-primary-foreground text-center py-2 px-4 rounded-t-lg text-sm flex items-center justify-center gap-2">
             <Lock className="h-4 w-4" />
             Ambiente 100% seguro
           </div>
 
-          <div className="bg-white rounded-b-lg shadow-sm border p-6 space-y-6">
+          <div className="bg-card rounded-b-lg shadow-sm border p-6 space-y-6">
             <div className="text-center">
-              <h2 className="text-xl font-bold text-gray-900 mb-2">Boleto Gerado</h2>
-              <p className="text-gray-600 text-sm">
+              <h2 className="text-xl font-bold text-foreground mb-2">Boleto Gerado</h2>
+              <p className="text-muted-foreground text-sm">
                 Seu boleto foi gerado com sucesso. Realize o pagamento até o vencimento.
               </p>
             </div>
 
-            <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 text-center">
-              <p className="text-yellow-700 font-medium text-sm">Vencimento em 3 dias úteis</p>
-              <p className="text-yellow-600 text-xs mt-1">
+            <div className="bg-warning/10 border border-warning/30 rounded-lg p-4 text-center">
+              <p className="text-warning font-medium text-sm">Vencimento em 3 dias úteis</p>
+              <p className="text-warning text-xs mt-1">
                 Após o pagamento, a confirmação pode levar até 2 dias úteis.
               </p>
             </div>
 
             {boletoData.barcode && (
               <div className="space-y-2">
-                <label className="text-sm font-medium text-gray-700">Código de barras</label>
+                <label className="text-sm font-medium text-foreground">Código de barras</label>
                 <div className="flex gap-2">
                   <input
                     value={boletoData.barcode}
                     readOnly
-                    className="flex-1 px-3 py-2 bg-gray-50 text-gray-900 border border-gray-300 rounded-md text-xs font-mono"
+                    className="flex-1 px-3 py-2 bg-background text-foreground border border-input rounded-md text-xs font-mono"
                   />
                   <button
                     onClick={() => {
                       navigator.clipboard.writeText(boletoData.barcode);
                     }}
-                    className="px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 flex items-center gap-2 text-sm font-medium shrink-0"
+                    className="px-4 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90 flex items-center gap-2 text-sm font-medium shrink-0"
                   >
                     <Copy className="h-4 w-4" />
                     Copiar
@@ -1085,14 +1069,14 @@ export default function Checkout() {
               href={boletoData.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="block w-full text-center py-3 bg-green-600 text-white rounded-lg font-medium hover:bg-green-700 transition-colors"
+              className="block w-full text-center py-3 bg-primary text-primary-foreground rounded-lg font-medium hover:bg-primary/90 transition-colors"
             >
               Visualizar Boleto
             </a>
 
             <div className="text-center border-t pt-4">
-              <p className="text-gray-600 text-sm">Valor a pagar:</p>
-              <p className="text-2xl font-bold text-gray-900">
+              <p className="text-muted-foreground text-sm">Valor a pagar:</p>
+              <p className="text-2xl font-bold text-foreground">
                 R$ {formatCurrency(total)}
               </p>
             </div>
@@ -1107,9 +1091,9 @@ export default function Checkout() {
   // ============================================================
 
   return (
-    <div className="min-h-screen bg-gray-50" style={{ colorScheme: "light" }}>
+    <div className="min-h-screen bg-background">
       <header
-        className="w-full border-b border-black/5 bg-white"
+        className="w-full border-b border-border bg-card"
         style={{ paddingTop: "env(safe-area-inset-top)" }}
       >
         <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-4">
@@ -1119,7 +1103,7 @@ export default function Checkout() {
                 type="button"
                 onClick={() => navigate(-1)}
                 aria-label="Voltar"
-                className="flex items-center justify-center h-9 w-9 -ml-1 shrink-0 rounded-full bg-gray-900 text-white border border-white/80 shadow-md hover:bg-black transition-colors"
+                className="flex items-center justify-center h-9 w-9 -ml-1 shrink-0 rounded-full bg-primary text-primary-foreground border border-border shadow-md hover:bg-primary/90 transition-colors"
               >
                 <ArrowLeft className="h-5 w-5" />
               </button>
@@ -1127,12 +1111,12 @@ export default function Checkout() {
             {projectLogo ? (
               <img src={projectLogo} alt={legalName || "Projeto"} className="h-8 w-auto max-w-[150px] object-contain" />
             ) : (
-              <span className="font-semibold text-gray-900 text-sm sm:text-base truncate">
+              <span className="font-semibold text-foreground text-sm sm:text-base truncate">
                 {legalName || company?.name || "estruturadigital"}
               </span>
             )}
           </div>
-          <div className="flex items-center gap-2 text-xs sm:text-sm text-green-700 shrink-0">
+          <div className="flex items-center gap-2 text-xs sm:text-sm text-primary shrink-0">
             <Lock className="h-4 w-4 shrink-0" />
             <span className="hidden sm:inline">Ambiente 100% seguro. Seus dados estão protegidos.</span>
             <span className="sm:hidden">Ambiente seguro</span>
@@ -1154,7 +1138,7 @@ export default function Checkout() {
             </div>
           ))}
 
-        <div className="bg-white rounded-lg shadow-sm border border-black/5 overflow-hidden">
+        <div className="bg-card rounded-lg shadow-sm border border-border overflow-hidden">
           {/* Scarcity timer */}
           {config.showScarcity && scarcityTime > 0 && (
             <div
@@ -1177,15 +1161,15 @@ export default function Checkout() {
                 />
               )}
               <div>
-                <h1 className="font-bold text-gray-900 text-lg leading-tight">
+                <h1 className="font-bold text-foreground text-lg leading-tight">
                   {config.productName || product?.name}
                 </h1>
                 {(config.productAuthor || projectBranding.name || project?.name) && (
-                  <p className="text-sm text-gray-500">
+                  <p className="text-sm text-muted-foreground">
                     {config.productAuthor || projectBranding.name || project?.name}
                   </p>
                 )}
-                <p className="font-bold text-green-600 text-xl mt-1">
+                <p className="font-bold text-primary text-xl mt-1">
                   {/* recorrência automática não parcela; plano anual de renovação manual pode parcelar */}
                   {isAutoRenewSubscription
                     ? `R$ ${formatCurrency(basePrice)}${recurringSuffix}`
@@ -1194,7 +1178,7 @@ export default function Checkout() {
                       : `R$ ${formatCurrency(basePrice)}`}
                 </p>
                 {!isAutoRenewSubscription && maxInstallments > 1 && (
-                  <p className="text-sm text-gray-500">
+                  <p className="text-sm text-muted-foreground">
                     ou R$ {formatCurrency(basePrice)} à vista
                   </p>
                 )}
@@ -1203,7 +1187,7 @@ export default function Checkout() {
 
             {/* Product description */}
             {(config.productDescription || product?.description) && (
-              <div className="text-sm leading-relaxed text-gray-600">
+              <div className="text-sm leading-relaxed text-muted-foreground">
                 {(config.productDescription || product?.description || "").split("\n").map((line, index) => {
                   const text = line.trim();
                   if (!text) return <span key={index} className="block h-3" aria-hidden="true" />;
@@ -1212,7 +1196,7 @@ export default function Checkout() {
                   return (
                     <span
                       key={index}
-                      className={`block ${isBenefit ? "font-bold text-gray-800" : ""}`}
+                      className={`block ${isBenefit ? "font-bold text-foreground" : ""}`}
                     >
                       {text}
                     </span>
@@ -1227,8 +1211,8 @@ export default function Checkout() {
                 onClick={() => setPersonType("pf")}
                 className={`flex-1 py-2 text-sm font-medium rounded-md border transition-colors ${
                   personType === "pf"
-                    ? "border-green-500 bg-green-50 text-green-700"
-                    : "border-gray-200 text-gray-600 hover:bg-gray-50"
+                    ? "border-primary bg-primary/10 text-primary"
+                    : "border-border text-muted-foreground hover:bg-background"
                 }`}
               >
                 Pessoa Física
@@ -1237,8 +1221,8 @@ export default function Checkout() {
                 onClick={() => setPersonType("pj")}
                 className={`flex-1 py-2 text-sm font-medium rounded-md border transition-colors ${
                   personType === "pj"
-                    ? "border-green-500 bg-green-50 text-green-700"
-                    : "border-gray-200 text-gray-600 hover:bg-gray-50"
+                    ? "border-primary bg-primary/10 text-primary"
+                    : "border-border text-muted-foreground hover:bg-background"
                 }`}
               >
                 Pessoa Jurídica
@@ -1247,12 +1231,12 @@ export default function Checkout() {
 
             {/* Form fields */}
             <div className="space-y-4">
-              {prefilled && <p className="text-sm text-green-700" role="status">Preenchemos seus dados para facilitar. Confira e altere se precisar.</p>}
-              <p className="text-xs text-gray-500">
+              {prefilled && <p className="text-sm text-primary" role="status">Preenchemos seus dados para facilitar. Confira e altere se precisar.</p>}
+              <p className="text-xs text-muted-foreground">
                 Seus dados serão utilizados para identificar seus pedidos, histórico de compra e notificação de pedidos.
               </p>
               <div>
-                <label className="text-sm text-gray-700 font-medium block mb-1">
+                <label className="text-sm text-foreground font-medium block mb-1">
                   Nome completo
                 </label>
                 <input
@@ -1260,11 +1244,11 @@ export default function Checkout() {
                   onChange={(e) => { editedCustomerFields.current.add('name'); setName(e.target.value); }}
                   onFocus={handleFirstInteraction}
                   placeholder="Digite seu nome completo"
-                  className="w-full px-3 py-2.5 bg-white text-gray-900 border border-gray-300 rounded-md placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent text-sm"
+                  className="w-full px-3 py-2.5 bg-card text-foreground border border-input rounded-md placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent text-sm"
                 />
               </div>
               <div>
-                <label className="text-sm text-gray-700 font-medium block mb-1">Email</label>
+                <label className="text-sm text-foreground font-medium block mb-1">Email</label>
                 <input
                   type="email"
                   value={email}
@@ -1275,15 +1259,15 @@ export default function Checkout() {
                     setFieldErrors(prev => ({ ...prev, email: !emailRegex.test(email) }));
                   }}
                   placeholder="Digite seu email para receber a compra"
-                  className={`w-full px-3 py-2.5 bg-white text-gray-900 border rounded-md placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent text-sm ${fieldErrors.email ? 'border-red-500 focus:ring-red-500' : 'border-gray-300'}`}
+                  className={`w-full px-3 py-2.5 bg-card text-foreground border rounded-md placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent text-sm ${fieldErrors.email ? 'border-destructive focus:ring-destructive' : 'border-input'}`}
                 />
-                {fieldErrors.email && <p className="text-xs text-red-500 mt-1">Digite um email válido (ex: nome@example.invalid)</p>}
+                {fieldErrors.email && <p className="text-xs text-destructive mt-1">Digite um email válido (ex: nome@example.invalid)</p>}
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="text-sm text-gray-700 font-medium block mb-1">Telefone</label>
+                  <label className="text-sm text-foreground font-medium block mb-1">Telefone</label>
                   <div className="flex gap-2">
-                    <div className="flex items-center gap-1 px-3 border border-gray-300 rounded-md bg-gray-50 text-gray-700 shrink-0">
+                    <div className="flex items-center gap-1 px-3 border border-input rounded-md bg-background text-foreground shrink-0">
                       <span className="text-sm">+55</span>
                     </div>
                     <input
@@ -1295,12 +1279,12 @@ export default function Checkout() {
                       onFocus={handleFirstInteraction}
                       placeholder="(00) 00000-0000"
                       maxLength={15}
-                      className={`flex-1 px-3 py-2.5 bg-white text-gray-900 border rounded-md placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent text-sm ${fieldErrors.phone ? 'border-red-500 focus:ring-red-500' : 'border-gray-300'}`}
+                      className={`flex-1 px-3 py-2.5 bg-card text-foreground border rounded-md placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent text-sm ${fieldErrors.phone ? 'border-destructive focus:ring-destructive' : 'border-input'}`}
                     />
                   </div>
                 </div>
                 <div>
-                  <label className="text-sm text-gray-700 font-medium block mb-1">
+                  <label className="text-sm text-foreground font-medium block mb-1">
                     {personType === "pf" ? "CPF" : "CNPJ"}
                   </label>
                   <input
@@ -1312,7 +1296,7 @@ export default function Checkout() {
                     onFocus={handleFirstInteraction}
                     placeholder={personType === "pf" ? "000.000.000-00" : "00.000.000/0000-00"}
                     maxLength={14}
-                    className={`w-full px-3 py-2.5 bg-white text-gray-900 border rounded-md placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent text-sm ${fieldErrors.cpf ? 'border-red-500 focus:ring-red-500' : 'border-gray-300'}`}
+                    className={`w-full px-3 py-2.5 bg-card text-foreground border rounded-md placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent text-sm ${fieldErrors.cpf ? 'border-destructive focus:ring-destructive' : 'border-input'}`}
                   />
                 </div>
               </div>
@@ -1323,7 +1307,7 @@ export default function Checkout() {
               <div>
                 <button
                   onClick={() => setShowCoupon(!showCoupon)}
-                  className="flex items-center gap-2 text-gray-600 w-full py-2.5 px-4 border border-gray-200 rounded-lg hover:bg-gray-50 bg-white text-sm"
+                  className="flex items-center gap-2 text-muted-foreground w-full py-2.5 px-4 border border-border rounded-lg hover:bg-background bg-card text-sm"
                 >
                   <span>Tem um cupom de desconto?</span>
                   <ChevronDown className={`h-4 w-4 ml-auto transition-transform ${showCoupon ? "rotate-180" : ""}`} />
@@ -1332,9 +1316,9 @@ export default function Checkout() {
                   <div className="mt-2 flex gap-2">
                     <input
                       placeholder="Digite seu cupom"
-                      className="flex-1 px-3 py-2 bg-white text-gray-900 border border-gray-300 rounded-md text-sm"
+                      className="flex-1 px-3 py-2 bg-card text-foreground border border-input rounded-md text-sm"
                     />
-                    <button className="px-4 py-2 bg-gray-800 text-white rounded-md text-sm font-medium hover:bg-gray-700">
+                    <button className="px-4 py-2 bg-secondary text-secondary-foreground rounded-md text-sm font-medium hover:bg-secondary/90">
                       Aplicar
                     </button>
                   </div>
@@ -1344,11 +1328,11 @@ export default function Checkout() {
 
             {/* Produto grátis: sem etapa de pagamento. */}
             {isFree && (
-              <div className="p-4 bg-green-50 rounded-lg border border-green-200 flex items-center gap-2 text-green-700">
+              <div className="p-4 bg-primary/10 rounded-lg border border-primary/30 flex items-center gap-2 text-primary">
                 <Gift className="h-5 w-5 shrink-0" />
                 <div>
                   <p className="font-medium text-sm">Acesso gratuito</p>
-                  <p className="text-sm text-green-600">
+                  <p className="text-sm text-primary">
                     Este produto é grátis. Preencha seus dados e libere o acesso na hora.
                   </p>
                 </div>
@@ -1358,7 +1342,7 @@ export default function Checkout() {
             {/* Payment method selection */}
             {!isFree && (<>
             <div>
-              <h3 className="text-sm font-medium text-gray-700 mb-3">Forma de pagamento</h3>
+              <h3 className="text-sm font-medium text-foreground mb-3">Forma de pagamento</h3>
               <div className={`grid gap-3 ${enableBoleto ? "grid-cols-3" : "grid-cols-2"}`}>
                 {enablePix && (
                   <button
@@ -1375,24 +1359,24 @@ export default function Checkout() {
                     }}
                     className={`p-4 border-2 rounded-lg text-center transition-all ${
                       paymentMethod === "pix"
-                        ? "border-green-500 bg-green-50 shadow-sm"
-                        : "border-gray-200 hover:border-gray-300 bg-white"
+                        ? "border-primary bg-primary/10 shadow-sm"
+                        : "border-border hover:border-input bg-card"
                     }`}
                   >
                     <QrCode
                       className={`h-6 w-6 mx-auto mb-2 ${
-                        paymentMethod === "pix" ? "text-green-600" : "text-gray-500"
+                        paymentMethod === "pix" ? "text-primary" : "text-muted-foreground"
                       }`}
                     />
                     <span
                       className={`text-sm font-medium ${
-                        paymentMethod === "pix" ? "text-green-700" : "text-gray-700"
+                        paymentMethod === "pix" ? "text-primary" : "text-foreground"
                       }`}
                     >
                       PIX
                     </span>
                     {pixDiscount > 0 && (
-                      <p className="text-xs text-green-600 font-medium mt-1">
+                      <p className="text-xs text-primary font-medium mt-1">
                         {pixDiscount}% de desconto
                       </p>
                     )}
@@ -1413,26 +1397,26 @@ export default function Checkout() {
                     }}
                     className={`p-4 border-2 rounded-lg text-center transition-all ${
                       paymentMethod === "credit_card"
-                        ? "border-green-500 bg-green-50 shadow-sm"
-                        : "border-gray-200 hover:border-gray-300 bg-white"
+                        ? "border-primary bg-primary/10 shadow-sm"
+                        : "border-border hover:border-input bg-card"
                     }`}
                   >
                     <CreditCard
                       className={`h-6 w-6 mx-auto mb-2 ${
-                        paymentMethod === "credit_card" ? "text-green-600" : "text-gray-500"
+                        paymentMethod === "credit_card" ? "text-primary" : "text-muted-foreground"
                       }`}
                     />
                     <span
                       className={`text-sm font-medium ${
-                        paymentMethod === "credit_card" ? "text-green-700" : "text-gray-700"
+                        paymentMethod === "credit_card" ? "text-primary" : "text-foreground"
                       }`}
                     >
                       Cartão
                     </span>
                     <div className="flex items-center justify-center gap-1 mt-2">
-                      <span className="text-[10px] text-gray-400">Visa</span>
-                      <span className="text-[10px] text-gray-400">Master</span>
-                      <span className="text-[10px] text-gray-400">Elo</span>
+                      <span className="text-[10px] text-muted-foreground">Visa</span>
+                      <span className="text-[10px] text-muted-foreground">Master</span>
+                      <span className="text-[10px] text-muted-foreground">Elo</span>
                     </div>
                   </button>
                 )}
@@ -1451,17 +1435,17 @@ export default function Checkout() {
                     }}
                     className={`p-4 border-2 rounded-lg text-center transition-all ${
                       paymentMethod === "boleto"
-                        ? "border-green-500 bg-green-50 shadow-sm"
-                        : "border-gray-200 hover:border-gray-300 bg-white"
+                        ? "border-primary bg-primary/10 shadow-sm"
+                        : "border-border hover:border-input bg-card"
                     }`}
                   >
-                    <svg className={`h-6 w-6 mx-auto mb-2 ${paymentMethod === "boleto" ? "text-green-600" : "text-gray-500"}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <svg className={`h-6 w-6 mx-auto mb-2 ${paymentMethod === "boleto" ? "text-primary" : "text-muted-foreground"}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                       <rect x="2" y="4" width="20" height="16" rx="2" />
                       <path d="M6 8v8M10 8v8M14 8v8M18 8v8" />
                     </svg>
                     <span
                       className={`text-sm font-medium ${
-                        paymentMethod === "boleto" ? "text-green-700" : "text-gray-700"
+                        paymentMethod === "boleto" ? "text-primary" : "text-foreground"
                       }`}
                     >
                       Boleto
@@ -1473,9 +1457,9 @@ export default function Checkout() {
 
             {/* Credit card form */}
             {paymentMethod === "credit_card" && (
-              <div className="space-y-4 p-4 bg-gray-50 rounded-lg border border-gray-200">
+              <div className="space-y-4 p-4 bg-background rounded-lg border border-border">
                 <div>
-                  <label className="text-sm text-gray-700 font-medium block mb-1">
+                  <label className="text-sm text-foreground font-medium block mb-1">
                     Número do cartão
                   </label>
                   <input
@@ -1485,12 +1469,12 @@ export default function Checkout() {
                       setCardNumber(val.replace(/(\d{4})(?=\d)/g, "$1 "));
                     }}
                     placeholder="0000 0000 0000 0000"
-                    className="w-full px-3 py-2.5 bg-white text-gray-900 border border-gray-300 rounded-md placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent text-sm"
+                    className="w-full px-3 py-2.5 bg-card text-foreground border border-input rounded-md placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent text-sm"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="text-sm text-gray-700 font-medium block mb-1">Validade</label>
+                    <label className="text-sm text-foreground font-medium block mb-1">Validade</label>
                     <input
                       value={cardExpiry}
                       onChange={(e) => {
@@ -1500,38 +1484,38 @@ export default function Checkout() {
                       }}
                       placeholder="MM/AA"
                       maxLength={5}
-                      className="w-full px-3 py-2.5 bg-white text-gray-900 border border-gray-300 rounded-md placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent text-sm"
+                      className="w-full px-3 py-2.5 bg-card text-foreground border border-input rounded-md placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent text-sm"
                     />
                   </div>
                   <div>
-                    <label className="text-sm text-gray-700 font-medium block mb-1">CVV</label>
+                    <label className="text-sm text-foreground font-medium block mb-1">CVV</label>
                     <input
                       value={cardCvv}
                       onChange={(e) => setCardCvv(e.target.value.replace(/\D/g, "").substring(0, 4))}
                       placeholder="000"
                       maxLength={4}
-                      className="w-full px-3 py-2.5 bg-white text-gray-900 border border-gray-300 rounded-md placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent text-sm"
+                      className="w-full px-3 py-2.5 bg-card text-foreground border border-input rounded-md placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent text-sm"
                     />
                   </div>
                 </div>
                 <div>
-                  <label className="text-sm text-gray-700 font-medium block mb-1">
+                  <label className="text-sm text-foreground font-medium block mb-1">
                     Nome do titular
                   </label>
                   <input
                     value={cardHolder}
                     onChange={(e) => setCardHolder(e.target.value.toUpperCase())}
                     placeholder="NOME IMPRESSO NO CARTÃO"
-                    className="w-full px-3 py-2.5 bg-white text-gray-900 border border-gray-300 rounded-md placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent text-sm"
+                    className="w-full px-3 py-2.5 bg-card text-foreground border border-input rounded-md placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent text-sm"
                   />
                 </div>
                 {!isAutoRenewSubscription && (
                   <div>
-                    <label className="text-sm text-gray-700 font-medium block mb-1">Parcelas</label>
+                    <label className="text-sm text-foreground font-medium block mb-1">Parcelas</label>
                     <select
                       value={installments}
                       onChange={(e) => setInstallments(Number(e.target.value))}
-                      className="w-full px-3 py-2.5 bg-white text-gray-900 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent text-sm"
+                      className="w-full px-3 py-2.5 bg-card text-foreground border border-input rounded-md focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent text-sm"
                     >
                       {Array.from({ length: maxInstallments }, (_, i) => i + 1).map((n) => (
                         <option key={n} value={n}>
@@ -1540,19 +1524,19 @@ export default function Checkout() {
                         </option>
                       ))}
                     </select>
-                    <p className="text-xs text-gray-400 mt-1">
+                    <p className="text-xs text-muted-foreground mt-1">
                       * Valores parcelados podem possuir acréscimo
                     </p>
                   </div>
                 )}
                 {isAutoRenewSubscription && (
-                  <div className="rounded-md bg-green-50 border border-green-200 p-3 text-sm text-green-800">
+                  <div className="rounded-md bg-primary/10 border border-primary/30 p-3 text-sm text-primary">
                     Assinatura {periodLabel === "mês" ? "mensal" : `(${periodLabel === "ano" ? "anual" : periodLabel})`} de
                     {" "}R$ {formatCurrency(basePrice)}{recurringSuffix}, renovada automaticamente no cartão.
                   </div>
                 )}
                 {isManualRenewal && (
-                  <div className="rounded-md bg-blue-50 border border-blue-200 p-3 text-sm text-blue-800">
+                  <div className="rounded-md bg-accent border border-border p-3 text-sm text-accent-foreground">
                     Acesso por {periodLabel === "mês" ? "1 mês" : `1 ${periodLabel}`}.
                     {" "}O pagamento não será renovado automaticamente; avisaremos antes do vencimento.
                   </div>
@@ -1562,8 +1546,8 @@ export default function Checkout() {
 
             {/* PIX info */}
             {paymentMethod === "pix" && !pixData && (
-              <div className="p-4 bg-green-50 rounded-lg border border-green-200">
-                <div className="flex items-center gap-2 text-green-700">
+              <div className="p-4 bg-primary/10 rounded-lg border border-primary/30">
+                <div className="flex items-center gap-2 text-primary">
                   <QrCode className="h-5 w-5" />
                   <span className="font-medium text-sm">
                     {pixDiscount > 0
@@ -1571,7 +1555,7 @@ export default function Checkout() {
                       : "Pagamento instantâneo via PIX"}
                   </span>
                 </div>
-                <p className="text-sm text-green-600 mt-1">
+                <p className="text-sm text-primary mt-1">
                   Pague R$ {formatCurrency(total)} à vista via PIX
                 </p>
               </div>
@@ -1579,18 +1563,18 @@ export default function Checkout() {
 
             {/* Boleto info */}
             {paymentMethod === "boleto" && !boletoData && (
-              <div className="p-4 bg-gray-50 rounded-lg border border-gray-200">
-                <div className="flex items-center gap-2 text-gray-700">
+              <div className="p-4 bg-background rounded-lg border border-border">
+                <div className="flex items-center gap-2 text-foreground">
                   <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                     <rect x="2" y="4" width="20" height="16" rx="2" />
                     <path d="M6 8v8M10 8v8M14 8v8M18 8v8" />
                   </svg>
                   <span className="font-medium text-sm">Pagamento via Boleto Bancário</span>
                 </div>
-                <p className="text-sm text-gray-600 mt-1">
+                <p className="text-sm text-muted-foreground mt-1">
                   O boleto será gerado após a confirmação. Vencimento em 3 dias úteis.
                 </p>
-                <p className="text-sm text-gray-500 mt-1">
+                <p className="text-sm text-muted-foreground mt-1">
                   Valor: R$ {formatCurrency(total)} à vista
                 </p>
               </div>
@@ -1600,7 +1584,7 @@ export default function Checkout() {
             {/* Order Bumps - only show after selecting payment method */}
             {paymentMethod && orderBumps.length > 0 && (
               <div className="space-y-3">
-                <h3 className="text-sm font-medium text-gray-700">Aproveite e adicione:</h3>
+                <h3 className="text-sm font-medium text-foreground">Aproveite e adicione:</h3>
                 {orderBumps.map((bump) => {
                   const isSelected = selectedBumps.includes(bump.id);
                   const bumpInstallmentValue =
@@ -1614,8 +1598,8 @@ export default function Checkout() {
                       onClick={() => toggleBump(bump.id)}
                       className={`p-4 border-2 rounded-lg cursor-pointer transition-all ${
                         isSelected
-                          ? "border-green-500 bg-green-50"
-                          : "border-dashed border-gray-300 bg-orange-50/50 hover:bg-orange-50"
+                          ? "border-primary bg-primary/10"
+                          : "border-dashed border-input bg-orange-50/50 hover:bg-orange-50"
                       }`}
                     >
                       <div className="flex items-start gap-3">
@@ -1626,35 +1610,35 @@ export default function Checkout() {
                             e.stopPropagation();
                             toggleBump(bump.id);
                           }}
-                          className="mt-1 h-4 w-4 rounded border-gray-300 text-green-600 focus:ring-green-500"
+                          className="mt-1 h-4 w-4 rounded border-input text-primary focus:ring-primary"
                         />
                         {bump.image && (
                           <img
                             src={bump.image}
                             alt={bump.name}
-                            className="h-16 w-16 shrink-0 rounded-md object-cover border border-gray-200"
+                            className="h-16 w-16 shrink-0 rounded-md object-cover border border-border"
                           />
                         )}
                         <div className="flex-1">
-                          <p className="font-medium text-gray-900 text-sm">{bump.name}</p>
-                          <p className="text-gray-600 text-xs mt-0.5">{bump.description}</p>
+                          <p className="font-medium text-foreground text-sm">{bump.name}</p>
+                          <p className="text-muted-foreground text-xs mt-0.5">{bump.description}</p>
                           <div className="flex items-center gap-2 mt-2">
-                            <span className="font-bold text-green-600">
+                            <span className="font-bold text-primary">
                               R$ {formatCurrency(bump.price)}
                             </span>
                             {bump.originalPrice > bump.price && (
-                              <span className="text-gray-400 line-through text-sm">
+                              <span className="text-muted-foreground line-through text-sm">
                                 R$ {formatCurrency(bump.originalPrice)}
                               </span>
                             )}
                           </div>
                           {bump.accessMonths ? (
-                            <p className="text-xs text-gray-500 mt-1">
+                            <p className="text-xs text-muted-foreground mt-1">
                               {accessPeriodLabel(bump.accessMonths)} — renove ao final do período
                             </p>
                           ) : null}
                           {isSelected && (
-                            <p className="text-green-700 text-xs font-medium mt-1">
+                            <p className="text-primary text-xs font-medium mt-1">
                               {paymentMethod === "credit_card" && installments > 1
                                 ? `Sim, desejo adicionar por apenas mais R$ ${formatCurrency(
                                     bumpInstallmentValue
@@ -1673,34 +1657,34 @@ export default function Checkout() {
             )}
 
             {/* Purchase details */}
-            <div className="border-t border-gray-200 pt-4 space-y-2">
-              <h3 className="font-medium text-gray-900 text-sm">Detalhes da compra</h3>
+            <div className="border-t border-border pt-4 space-y-2">
+              <h3 className="font-medium text-foreground text-sm">Detalhes da compra</h3>
               <div className="flex justify-between text-sm">
-                <span className="text-gray-600">{config.productName || product?.name}</span>
-                <span className="text-gray-900">{isFree ? "Grátis" : `R$ ${formatCurrency(basePrice)}${recurringSuffix}`}</span>
+                <span className="text-muted-foreground">{config.productName || product?.name}</span>
+                <span className="text-foreground">{isFree ? "Grátis" : `R$ ${formatCurrency(basePrice)}${recurringSuffix}`}</span>
               </div>
               {selectedBumps.map((bumpId) => {
                 const bump = orderBumps.find((b) => b.id === bumpId);
                 if (!bump) return null;
                 return (
                   <div key={bumpId} className="flex justify-between text-sm">
-                    <span className="text-gray-600">
+                    <span className="text-muted-foreground">
                       {bump.name}
                       {bump.accessMonths ? ` (${bump.accessMonths} meses)` : ""}
                     </span>
-                    <span className="text-gray-900">R$ {formatCurrency(bump.price)}</span>
+                    <span className="text-foreground">R$ {formatCurrency(bump.price)}</span>
                   </div>
                 );
               })}
               {paymentMethod === "pix" && pixDiscount > 0 && (
-                <div className="flex justify-between text-sm text-green-600">
+                <div className="flex justify-between text-sm text-primary">
                   <span>Desconto PIX ({pixDiscount}%)</span>
                   <span>-R$ {formatCurrency(totalBeforeDiscount - total)}</span>
                 </div>
               )}
               <div className="flex justify-between font-bold text-base border-t pt-2 mt-2">
-                <span className="text-gray-900">Total</span>
-                <span className="text-gray-900">
+                <span className="text-foreground">Total</span>
+                <span className="text-foreground">
                   {isFree
                     ? "Grátis"
                     : isAutoRenewSubscription
@@ -1712,7 +1696,7 @@ export default function Checkout() {
               </div>
 
               {isSubscription && (
-                <p className="text-xs text-gray-400 mt-1">
+                <p className="text-xs text-muted-foreground mt-1">
                   {isAutoRenewSubscription && paymentMethod === "credit_card"
                     ? `Renova automaticamente a cada ${periodLabel} no cartão. Cancele quando quiser.`
                     : `Acesso por ${periodLabel === "mês" ? "1 mês" : `1 ${periodLabel}`}. Ao fim do período, renove para continuar.`}
@@ -1720,7 +1704,7 @@ export default function Checkout() {
               )}
 
               {!isAutoRenewSubscription && paymentMethod === "credit_card" && installments > 1 && (
-                <p className="text-xs text-gray-400 mt-1">
+                <p className="text-xs text-muted-foreground mt-1">
                   *Valores parcelados possuem acréscimo ao mês.
                 </p>
               )}
@@ -1728,9 +1712,9 @@ export default function Checkout() {
 
             {/* Error message */}
             {error && (
-              <div className="bg-red-50 border border-red-200 rounded-lg p-3 flex items-start gap-2">
-                <AlertCircle className="h-4 w-4 text-red-500 mt-0.5 shrink-0" />
-                <p className="text-sm text-red-700">{error}</p>
+              <div className="bg-destructive/10 border border-destructive/30 rounded-lg p-3 flex items-start gap-2">
+                <AlertCircle className="h-4 w-4 text-destructive mt-0.5 shrink-0" />
+                <p className="text-sm text-destructive">{error}</p>
               </div>
             )}
 
@@ -1738,8 +1722,8 @@ export default function Checkout() {
             <button
               onClick={handleSubmit}
               disabled={isProcessing || (!isFree && !paymentMethod)}
-              className="w-full font-bold text-white rounded-lg py-4 text-lg transition-opacity hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed uppercase tracking-wide"
-              style={{ backgroundColor: primaryColor }}
+              className="w-full bg-primary font-bold text-primary-foreground rounded-lg py-4 text-lg transition-opacity hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed uppercase tracking-wide"
+              style={{ backgroundColor: primaryColor, color: primaryForeground }}
             >
               {isProcessing ? (
                 <span className="flex items-center justify-center gap-2">
@@ -1760,7 +1744,7 @@ export default function Checkout() {
 
             {/* Security badges */}
             {config.showSecurityBadges !== false && (
-              <div className="flex items-center justify-center gap-4 text-gray-400 text-xs">
+              <div className="flex items-center justify-center gap-4 text-muted-foreground text-xs">
                 <div className="flex items-center gap-1">
                   <Shield className="h-4 w-4" />
                   <span>Compra segura</span>
@@ -1774,16 +1758,16 @@ export default function Checkout() {
 
             {/* Guarantee */}
             {config.showGuarantee && (
-              <div className="bg-green-50 rounded-lg border border-green-200 p-4">
+              <div className="bg-primary/10 rounded-lg border border-primary/30 p-4">
                 <div className="flex items-center gap-3">
-                  <div className="h-12 w-12 rounded-full bg-green-100 flex items-center justify-center shrink-0">
-                    <Shield className="h-6 w-6 text-green-600" />
+                  <div className="h-12 w-12 rounded-full bg-primary/15 flex items-center justify-center shrink-0">
+                    <Shield className="h-6 w-6 text-primary" />
                   </div>
                   <div>
-                    <p className="font-medium text-green-800 text-sm">
+                    <p className="font-medium text-primary text-sm">
                       Garantia de {config.guaranteeDays || 7} dias
                     </p>
-                    <p className="text-green-600 text-xs">
+                    <p className="text-primary text-xs">
                       Satisfação garantida ou seu dinheiro de volta
                     </p>
                   </div>
@@ -1794,9 +1778,9 @@ export default function Checkout() {
             {/* Testimonials */}
             {config.showTestimonials && testimonials.length > 0 && (
               <div className="space-y-3 pt-4 border-t">
-                <h3 className="font-medium text-gray-900 text-sm">O que nossos clientes dizem</h3>
+                <h3 className="font-medium text-foreground text-sm">O que nossos clientes dizem</h3>
                 {testimonials.map((t) => (
-                  <div key={t.id} className="bg-gray-50 rounded-lg p-4">
+                  <div key={t.id} className="bg-background rounded-lg p-4">
                     <div className="flex items-center gap-1 mb-2">
                       {Array.from({ length: 5 }).map((_, i) => (
                         <Star
@@ -1804,14 +1788,14 @@ export default function Checkout() {
                           className={`h-3.5 w-3.5 ${
                             i < t.rating
                               ? "fill-yellow-400 text-yellow-400"
-                              : "text-gray-300"
+                              : "text-muted-foreground"
                           }`}
                         />
                       ))}
                     </div>
-                    <p className="text-gray-700 italic text-sm">"{t.content}"</p>
-                    <p className="font-medium mt-2 text-gray-900 text-sm">{t.name}</p>
-                    <p className="text-xs text-gray-500">{t.role}</p>
+                    <p className="text-foreground italic text-sm">"{t.content}"</p>
+                    <p className="font-medium mt-2 text-foreground text-sm">{t.name}</p>
+                    <p className="text-xs text-muted-foreground">{t.role}</p>
                   </div>
                 ))}
               </div>
@@ -1833,33 +1817,33 @@ export default function Checkout() {
 
           {/* Footer */}
           <div className="border-t p-4 text-center space-y-1">
-            <p className="text-xs text-gray-400">
+            <p className="text-xs text-muted-foreground">
               &copy; {new Date().getFullYear()} {legalName || company?.name || "estruturadigital"}. Todos os direitos reservados.
             </p>
-            <p className="text-xs text-gray-400 flex items-center justify-center gap-1">
+            <p className="text-xs text-muted-foreground flex items-center justify-center gap-1">
               Pagamento 100% Seguro &bull; Powered by <span className="font-semibold">estruturadigital</span>
             </p>
             {(supportEmail || supportWhatsappLink) && (
               <div className="mt-4 space-y-2">
-                <p className="text-xs text-gray-500 font-medium">Precisa de ajuda?</p>
-                <div className="flex flex-wrap items-center justify-center gap-4 text-xs text-gray-400">
+                <p className="text-xs text-muted-foreground font-medium">Precisa de ajuda?</p>
+                <div className="flex flex-wrap items-center justify-center gap-4 text-xs text-muted-foreground">
                   <span>Entre em contato:</span>
                   {supportEmail && (
                     <a
                       href={`mailto:${supportEmail}`}
-                      className="flex items-center gap-1 hover:text-green-600 transition-colors"
+                      className="flex items-center gap-1 hover:text-primary transition-colors"
                     >
                       <Mail className="h-3 w-3" />
                       Email
                     </a>
                   )}
-                  {supportEmail && supportWhatsappLink && <span className="text-gray-300">|</span>}
+                  {supportEmail && supportWhatsappLink && <span className="text-muted-foreground">|</span>}
                   {supportWhatsappLink && (
                     <a
                       href={supportWhatsappLink}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex items-center gap-1 hover:text-green-600 transition-colors"
+                      className="flex items-center gap-1 hover:text-primary transition-colors"
                     >
                       <MessageCircle className="h-3 w-3" />
                       WhatsApp {project?.name || legalName || company?.name}
@@ -1868,7 +1852,7 @@ export default function Checkout() {
                 </div>
               </div>
             )}
-            <p className="text-[11px] text-gray-400 mt-4 leading-relaxed">
+            <p className="text-[11px] text-muted-foreground mt-4 leading-relaxed">
               Estou ciente de que o pagamento será processado em nome de{" "}
               <span className="font-medium">{legalName || company?.name || "Nome do Projeto"}</span>,{" "}
               concordo com os{" "}
@@ -1876,7 +1860,7 @@ export default function Checkout() {
                 href={termsUrl ? (termsUrl.startsWith("http") ? termsUrl : `https://${termsUrl}`) : "#"}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-green-600 underline hover:text-green-700"
+                className="text-primary underline hover:text-primary/80"
               >
                 Termos de Compra
               </a>{" "}
@@ -1885,7 +1869,7 @@ export default function Checkout() {
                 href={privacyUrl ? (privacyUrl.startsWith("http") ? privacyUrl : `https://${privacyUrl}`) : "#"}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-green-600 underline hover:text-green-700"
+                className="text-primary underline hover:text-primary/80"
               >
                 Política de Privacidade
               </a>

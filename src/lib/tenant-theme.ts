@@ -1,3 +1,5 @@
+import { PLATFORM_PALETTES } from "./platform";
+
 /**
  * TenantThemeService
  *
@@ -104,14 +106,17 @@ function hexToHSL(hex: string): string | null {
  * Calcula a cor de foreground (texto) para uma cor de fundo hex.
  * Retorna HSL string escura ou clara para garantir contraste WCAG AA.
  */
-function contrastForegroundHSL(hexColor: string): string {
+export function contrastForegroundHSL(hexColor: string): string {
   const hex = hexColor.replace('#', '');
   const r = parseInt(hex.substring(0, 2), 16);
   const g = parseInt(hex.substring(2, 4), 16);
   const b = parseInt(hex.substring(4, 6), 16);
-  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  // escuro: ~#111827 (222 47% 11%) | claro: ~#F9FAFB (210 40% 98%)
-  return luminance > 0.5 ? '222 47% 11%' : '210 40% 98%';
+  const [red, green, blue] = [r, g, b].map(value => {
+    const srgb = value / 255;
+    return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  });
+  const luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  return luminance > 0.179 ? '0 0% 0%' : '0 0% 100%';
 }
 
 /**
@@ -129,6 +134,13 @@ function updatePWAThemeColor(color: string | undefined) {
   meta.content = color;
 }
 
+export function updatePlatformThemeColor() {
+  const root = document.documentElement;
+  if (root.hasAttribute(TENANT_THEME_ATTR)) return;
+  const light = root.classList.contains('light');
+  updatePWAThemeColor(light ? PLATFORM_PALETTES.light.background : PLATFORM_PALETTES.dark.card);
+}
+
 // ─── Public API ───────────────────────────────────────────────────────────────
 
 /**
@@ -144,6 +156,7 @@ export function applyTenantTheme(theme: TenantTheme) {
   if (!theme) return;
 
   const root = document.documentElement;
+  INJECTED_VARS.forEach(v => root.style.removeProperty(v));
   root.setAttribute(TENANT_THEME_ATTR, theme.projectSlug || 'active');
 
   const mode = theme.mode ?? 'dark';
@@ -164,6 +177,7 @@ export function applyTenantTheme(theme: TenantTheme) {
       const hsl = hexToHSL(palette.secondary);
       if (hsl) {
         root.style.setProperty('--secondary', hsl);
+        root.style.setProperty('--secondary-foreground', contrastForegroundHSL(palette.secondary));
         root.style.setProperty('--color-brand-secondary', palette.secondary);
       }
     }
@@ -203,14 +217,13 @@ export function applyTenantTheme(theme: TenantTheme) {
       const hsl = hexToHSL(theme.secondaryColor);
       if (hsl) {
         root.style.setProperty('--secondary', hsl);
+        root.style.setProperty('--secondary-foreground', contrastForegroundHSL(theme.secondaryColor));
         root.style.setProperty('--color-brand-secondary', theme.secondaryColor);
       }
     }
   }
 
-  // Hover/foco de dropdowns, selects e botões ghost usa o token --accent
-  // (por padrão é um ciano fixo no index.css). Aqui fazemos seguir a primária
-  // do tenant, como um tom suave — assim o hover combina com a identidade.
+  // Hover e foco de dropdowns, selects e botões ghost usam um tom suave da primária do projeto.
   const effectivePrimary = palette?.primary || theme.primaryColor;
   if (effectivePrimary) {
     const phsl = hexToHSL(effectivePrimary);
@@ -235,7 +248,8 @@ export function applyTenantTheme(theme: TenantTheme) {
 
   // PWA: atualiza a cor da barra do navegador / status bar
   const rawPrimary = (palette?.primary) ?? theme.primaryColor;
-  updatePWAThemeColor(rawPrimary);
+  const defaultColor = mode === 'light' ? PLATFORM_PALETTES.light.background : PLATFORM_PALETTES.dark.card;
+  updatePWAThemeColor(rawPrimary || defaultColor);
 
   // Cache para restauração rápida sem flash no próximo reload.
   // localStorage persiste entre relançamentos do PWA (sessionStorage não).
@@ -267,8 +281,7 @@ export function removeTenantThemeVars() {
   const root = document.documentElement;
   root.removeAttribute(TENANT_THEME_ATTR);
   INJECTED_VARS.forEach(v => root.style.removeProperty(v));
-  const meta = document.querySelector('meta[name="theme-color"]') as HTMLMetaElement | null;
-  if (meta) meta.content = '#0f172a';
+  updatePlatformThemeColor();
 }
 
 /**
@@ -281,8 +294,7 @@ export function clearTenantTheme() {
   INJECTED_VARS.forEach(v => root.style.removeProperty(v));
 
   // Reset PWA theme-color para o padrão do sistema
-  const meta = document.querySelector('meta[name="theme-color"]') as HTMLMetaElement | null;
-  if (meta) meta.content = '#0f172a';
+  updatePlatformThemeColor();
 
   try {
     localStorage.removeItem(TENANT_THEME_KEY);

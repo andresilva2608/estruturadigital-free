@@ -1,5 +1,22 @@
 export const PLATFORM_NAME = 'Estrutura Digital Free';
 
+export const PLATFORM_PALETTES = {
+  light: {
+    primary: "#18565a",
+    secondary: "#426512",
+    background: "#f1faf0",
+    foreground: "#102f34",
+    card: "#ffffff",
+  },
+  dark: {
+    primary: "#c5ef69",
+    secondary: "#86c6ad",
+    background: "#091c20",
+    foreground: "#f1faf0",
+    card: "#102f34",
+  },
+};
+
 export function platformHost(): string {
   const fromEnv = import.meta.env.VITE_PLATFORM_HOST as string | undefined;
   if (fromEnv) return fromEnv.replace(/^https?:\/\//, '').replace(/\/$/, '');

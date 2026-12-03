@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
+import { useTheme } from "@/contexts/ThemeContext";
+import { applyTenantTheme } from "@/lib/tenant-theme";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 
@@ -16,6 +18,7 @@ export default function StudentLogin() {
   const [searchParams] = useSearchParams();
   const { login, isAuthenticated } = useAuth();
   const { toast } = useToast();
+  const { theme } = useTheme();
 
   const [showPassword, setShowPassword] = useState(false);
   const [email, setEmail] = useState("");
@@ -116,85 +119,23 @@ export default function StudentLogin() {
   const loginWelcomeText = projectContext?.settings?.loginWelcomeText as string | undefined;
   const welcomeTitle = loginWelcomeText || (projectName ? `Bem-vindo ao ${projectName}` : "Bem-vindo de volta!");
 
+  const customLoginPalette = projectContext?.theme?.primaryGradient ||
+    projectContext?.theme?.primaryColor || projectContext?.theme?.secondaryColor ||
+    projectContext?.settings?.colors;
+  const loginGradient = customLoginPalette ? "var(--gradient-primary)" : "var(--gradient-login)";
+
   useEffect(() => {
     if (!projectContext) return;
-
-    const hexToHSL = (hex: string): string | null => {
-      const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
-      if (!result) return null;
-      let r = parseInt(result[1], 16) / 255;
-      let g = parseInt(result[2], 16) / 255;
-      let b = parseInt(result[3], 16) / 255;
-      const max = Math.max(r, g, b), min = Math.min(r, g, b);
-      let h = 0, s = 0, l = (max + min) / 2;
-      if (max !== min) {
-        const d = max - min;
-        s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-        switch (max) {
-          case r: h = ((g - b) / d + (g < b ? 6 : 0)) / 6; break;
-          case g: h = ((b - r) / d + 2) / 6; break;
-          case b: h = ((r - g) / d + 4) / 6; break;
-        }
-      }
-      return `${Math.round(h * 360)} ${Math.round(s * 100)}% ${Math.round(l * 100)}%`;
-    };
-
-    const root = document.documentElement;
-    const isDark = root.classList.contains("dark");
-    const settings = projectContext?.settings as any;
-    const palette = settings?.colors?.[isDark ? "dark" : "light"] || settings?.colors?.light;
-
-    const primaryHex = palette?.primary || projectContext?.theme?.primaryColor;
-    const secondaryHex = palette?.secondary || projectContext?.theme?.secondaryColor;
-    const backgroundHex = palette?.background;
-    const foregroundHex = palette?.foreground;
-    const cardHex = palette?.card;
-
-    if (primaryHex) {
-      const hsl = hexToHSL(primaryHex);
-      if (hsl) {
-        root.style.setProperty("--primary", hsl);
-        root.style.setProperty("--ring", hsl);
-      }
-    }
-    if (secondaryHex) {
-      const hsl = hexToHSL(secondaryHex);
-      if (hsl) root.style.setProperty("--secondary", hsl);
-    }
-    if (backgroundHex) {
-      const hsl = hexToHSL(backgroundHex);
-      if (hsl) root.style.setProperty("--background", hsl);
-    }
-    if (foregroundHex) {
-      const hsl = hexToHSL(foregroundHex);
-      if (hsl) root.style.setProperty("--foreground", hsl);
-    }
-    if (cardHex) {
-      const hsl = hexToHSL(cardHex);
-      if (hsl) root.style.setProperty("--card", hsl);
-    }
-
-    const primaryGradient = projectContext?.theme?.primaryGradient;
-    const secondaryGradient = projectContext?.theme?.secondaryGradient;
-
-    if (primaryGradient) {
-      root.style.setProperty("--gradient-primary", primaryGradient);
-    } else {
-      root.style.setProperty("--gradient-primary", "linear-gradient(135deg, hsl(var(--primary)) 0%, hsl(var(--secondary)) 100%)");
-    }
-
-    if (secondaryGradient) {
-      root.style.setProperty("--gradient-glow", secondaryGradient);
-    } else {
-      root.style.setProperty("--gradient-glow", "linear-gradient(135deg, hsl(var(--primary) / 0.2) 0%, hsl(var(--secondary) / 0.2) 100%)");
-    }
-
-    root.style.setProperty("--shadow-glow", "0 0 40px -10px hsl(var(--primary) / 0.5)");
-
-    // Não limpamos as CSS vars na desmontagem: ao ir do login para a área do aluno,
-    // remover o tema aqui causava um flash do tema Estrutura Digital padrão antes do
-    // StudentLayout reaplicar. O tema persiste e só é removido no logout.
-  }, [projectContext]);
+    applyTenantTheme({
+      projectSlug: projectContext.slug,
+      primaryColor: projectContext.theme?.primaryColor,
+      secondaryColor: projectContext.theme?.secondaryColor,
+      primaryGradient: projectContext.theme?.primaryGradient,
+      secondaryGradient: projectContext.theme?.secondaryGradient,
+      colors: projectContext.settings?.colors,
+      mode: theme,
+    });
+  }, [projectContext, theme]);
 
   const loginWhatsappHref = useMemo(() => {
     // Check if loginSupportWhatsapp is available, if not fallback to general support whatsapp
@@ -361,7 +302,7 @@ export default function StudentLogin() {
           {loginBgUrl ? (
             <img src={loginBgUrl} alt="" className="absolute inset-0 w-full h-full object-cover" />
           ) : (
-            <div className="absolute inset-0" style={{ backgroundImage: "var(--gradient-primary)" }} />
+            <div className="absolute inset-0" style={{ backgroundImage: loginGradient }} />
           )}
           <div className="absolute inset-0 bg-black/30" />
         </div>
@@ -371,7 +312,7 @@ export default function StudentLogin() {
         {loginBgUrl ? (
           <img src={loginBgUrl} alt="" className="absolute inset-0 w-full h-full object-cover" />
         ) : (
-          <div className="absolute inset-0" style={{ backgroundImage: "var(--gradient-primary)" }} />
+          <div className="absolute inset-0" style={{ backgroundImage: loginGradient }} />
         )}
         <div className="absolute inset-0 bg-black/35" />
         <div className="relative z-10 h-full flex flex-col items-center justify-center px-6 text-white text-center">
@@ -395,7 +336,7 @@ export default function StudentLogin() {
         {loginBgUrl ? (
           <img src={loginBgUrl} alt="" className="absolute inset-0 w-full h-full object-cover" />
         ) : (
-          <div className="absolute inset-0" style={{ backgroundImage: "var(--gradient-primary)" }} />
+          <div className="absolute inset-0" style={{ backgroundImage: loginGradient }} />
         )}
         <div className="absolute inset-0 bg-black/30" />
 
@@ -516,7 +457,7 @@ export default function StudentLogin() {
 
             <Button
               type="submit"
-              className="w-full h-12 text-white hover:opacity-90 gap-2"
+              className="w-full h-12 hover:opacity-90 gap-2"
               style={{ backgroundImage: "var(--gradient-primary)" }}
               disabled={isLoading}
             >

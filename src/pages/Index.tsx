@@ -53,9 +53,7 @@ export default function Index() {
           {/* Nav */}
           <nav className="flex items-center justify-between mb-20">
             <div className="flex items-center gap-2">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-secondary">
-                <img src="/estrutura-icon.svg" alt="" className="h-5 w-5" />
-              </div>
+              <img src="/estrutura-icon.svg" alt="" className="h-10 w-10" />
               <span className="font-display text-xl font-bold gradient-text">
                 ESTRUTURA DIGITAL
               </span>
@@ -157,9 +155,7 @@ export default function Index() {
               </div>
               <div className="aspect-[16/9] bg-gradient-to-br from-card via-card to-muted flex items-center justify-center">
                 <div className="text-center">
-                  <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-primary to-secondary mx-auto mb-4">
-                    <img src="/estrutura-icon.svg" alt="" className="h-8 w-8" />
-                  </div>
+                  <img src="/estrutura-icon.svg" alt="" className="h-16 w-16 mx-auto mb-4" />
                   <p className="text-muted-foreground">
                     <Link to="/admin" className="text-primary hover:underline">
                       Clique aqui
@@ -284,9 +280,7 @@ export default function Index() {
       <footer className="border-t border-border py-8">
         <div className="container mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-primary to-secondary">
-              <img src="/estrutura-icon.svg" alt="" className="h-4 w-4" />
-            </div>
+            <img src="/estrutura-icon.svg" alt="" className="h-8 w-8" />
             <span className="font-display font-bold gradient-text">
               ESTRUTURA DIGITAL
             </span>

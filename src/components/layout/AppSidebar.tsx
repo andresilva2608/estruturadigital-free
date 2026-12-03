@@ -217,9 +217,7 @@ export function AppSidebar({ collapsed, setCollapsed, mobileOpen, setMobileOpen 
         {/* Logo */}
         <div className="flex header-safe items-center justify-between border-b border-border px-4">
           <Link to="/admin" onClick={handleNavigate} className="flex items-center gap-2">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-primary to-secondary">
-              <img src="/estrutura-icon.svg" alt="" className="h-5 w-5" />
-            </div>
+            <img src="/estrutura-icon.svg" alt="" className="h-9 w-9" />
             <AnimatePresence>
               {!effectiveCollapsed && (
                 <motion.div

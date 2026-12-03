@@ -1,3 +1,4 @@
+import { PLATFORM_PALETTES } from "@/lib/platform";
 import { useState, useRef, useEffect } from "react";
 import { motion } from "framer-motion";
 import {
@@ -435,22 +436,7 @@ export default function ProjectConfig() {
     }
   };
 
-  const [colors, setColors] = useState({
-    light: {
-      primary: "#3B82F6",
-      secondary: "#8B5CF6",
-      background: "#FFFFFF",
-      foreground: "#0F172A",
-      card: "#F8FAFC",
-    },
-    dark: {
-      primary: "#60A5FA",
-      secondary: "#A78BFA",
-      background: "#0F172A",
-      foreground: "#F8FAFC",
-      card: "#1E293B",
-    },
-  });
+  const [colors, setColors] = useState(PLATFORM_PALETTES);
 
   const handleSaveAppDomain = () => {
     if (!projectId) return;

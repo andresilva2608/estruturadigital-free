@@ -1,5 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 
+import { updatePlatformThemeColor } from "@/lib/tenant-theme";
+
 type Theme = "light" | "dark";
 
 interface ThemeContextType {
@@ -27,6 +29,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const root = document.documentElement;
     root.classList.remove("light", "dark");
     root.classList.add(theme);
+    updatePlatformThemeColor();
     localStorage.setItem("estruturadigital-theme", theme);
   }, [theme]);
 

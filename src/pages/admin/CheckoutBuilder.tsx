@@ -1,3 +1,4 @@
+import { PLATFORM_PALETTES } from "@/lib/platform";
 import { uploadsApi } from "@/lib/api/uploads";
 import api from "@/lib/api/client";
 import { useState, useEffect, useMemo, useRef } from "react";
@@ -305,7 +306,7 @@ export default function CheckoutBuilder() {
     billingType: "one_time" as "one_time" | "subscription",
     period: "monthly" as "monthly" | "quarterly" | "semiannual" | "annual",
     buttonText: "Comprar agora",
-    primaryColor: "#22C55E",
+    primaryColor: PLATFORM_PALETTES.light.primary,
     scarcityColor: "#DC2626",
     showGuarantee: true,
     guaranteeDays: 7,
@@ -646,7 +647,7 @@ export default function CheckoutBuilder() {
         id: Date.now().toString(),
         type,
         text: "Texto do banner",
-        backgroundColor: "#3B82F6",
+        backgroundColor: PLATFORM_PALETTES.light.primary,
         textColor: "#FFFFFF",
         enabled: true,
       },
