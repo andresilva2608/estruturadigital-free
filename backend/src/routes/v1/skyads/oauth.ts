@@ -368,7 +368,7 @@ router.post('/accounts/connect-selected', authMiddleware(['admin', 'superadmin']
             const { getEntities, getInsights } = await import('../../../services/meta-ads-enhanced');
             const accountId = result.accountId;
             const skyRef = db.collection(`${skyadsBase(companyId)}/entity_cache`);
-            const metricsRef = db.collection(`${skyadsBase(companyId)}/metrics_cache`);
+            const { writeMetricsCache } = await import('../../../services/skyads-insights');
 
             const [campRes, asRes, adRes] = await Promise.all([
               getEntities(accountId, 'campaign', token),
@@ -406,37 +406,7 @@ router.post('/accounts/connect-selected', authMiddleware(['admin', 'superadmin']
             for (const level of ['campaign', 'adset', 'ad']) {
               try {
                 const iRes = await getInsights(accountId, token, since, until, level);
-                for (let i = 0; i < (iRes?.data || []).length; i += 400) {
-                  const batch = db.batch();
-                  for (const ins of (iRes.data || []).slice(i, i + 400)) {
-                    const eId = ins[`${level}_id`] || ins.campaign_id;
-                    const conversions = (ins.actions || []).reduce((s: number, a: any) =>
-                      ['purchase', 'complete_registration', 'lead'].includes(a.action_type) ? s + Number(a.value) : s, 0);
-                    const impressions = +ins.impressions || 0;
-                    const clicks = +ins.clicks || 0;
-                    const spend = +ins.spend || 0;
-                    const cpc = +ins.cpc || 0;
-                    const cpm = +ins.cpm || 0;
-                    const ctr = +ins.ctr || 0;
-
-                    batch.set(metricsRef.doc(`${level}_${eId}_${ins.date_start}`), {
-                      adAccountId: accountId,
-                      level,
-                      date: ins.date_start,
-                      entityId: eId,
-                      impressions,
-                      clicks,
-                      spend,
-                      conversions,
-                      cpc,
-                      cpm,
-                      ctr,
-                      metrics: { impressions, clicks, spend, conversions, cpc, cpm, ctr },
-                      fetchedAt: new Date().toISOString(),
-                    }, { merge: true });
-                  }
-                  await batch.commit();
-                }
+                await writeMetricsCache(companyId, accountId, level, iRes?.data || []);
               } catch { /* ignore */ }
             }
 

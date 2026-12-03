@@ -1,6 +1,6 @@
 # Estrutura Digital Free
 
-Área de membros, checkout com Mercado Pago, rastreamento e painel Meta Ads. O painel geral acompanha vendas, receita e clientes. O painel de anúncios mostra desempenho por conta e período.
+Área de membros, checkout com Mercado Pago, rastreamento e painel Meta Ads. O painel geral acompanha vendas, receita e clientes. O painel de anúncios mostra desempenho por conta e período. Em **Anúncios → Campanhas**, consulte o funil de conversão atribuído pela Meta e filtre pelo nome da campanha.
 
 [Veja as telas da Estrutura Digital Free](docs/GUIA-VISUAL.md).
 

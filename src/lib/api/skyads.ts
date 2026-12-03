@@ -9,7 +9,41 @@ export interface AdsSummary {
   source: 'meta_cache' | 'empty';
 }
 
+export interface CampaignFunnelValues {
+  impressions: number;
+  spend: number | null;
+  linkClicks: number | null;
+  landingPageViews: number | null;
+  contentViews: number | null;
+  addToCart: number | null;
+  checkouts: number | null;
+  paymentInfo: number | null;
+  purchases: number | null;
+  purchaseValue: number | null;
+}
+
+export interface CampaignFunnelReport {
+  since: string;
+  until: string;
+  currency: string | null;
+  warning: boolean;
+  totals: CampaignFunnelValues;
+  campaigns: Array<CampaignFunnelValues & {
+    id: string;
+    name: string;
+    accountId: string;
+    accountName: string;
+    currency: string | null;
+  }>;
+}
+
 export const skyadsApi = {
+  getCampaignFunnels: async ({ refresh, ...filters }: { accountId?: string; dateRange?: string; refresh?: boolean }) => {
+    const { data } = await api.get<CampaignFunnelReport>('/skyads/dashboard/campaigns', {
+      params: { ...filters, refresh: refresh ? '1' : undefined },
+    });
+    return data;
+  },
   getDashboardSummary: async ({ refresh, ...params }: { accountId?: string; dateRange?: string; refresh?: boolean }) => {
     const { data } = await api.get<AdsSummary>('/skyads/dashboard/metrics', { params: { ...params, refresh: refresh ? '1' : undefined } });
     return data;

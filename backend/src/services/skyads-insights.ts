@@ -46,7 +46,7 @@ export function resolveDateRange(dateRange?: string): { since: string; until: st
     return { since: iso(new Date(now.getTime() - 14 * 86400000)), until };
   }
   if (key === '30d') {
-    return { since: iso(new Date(now.getTime() - 30 * 86400000)), until };
+    return { since: iso(new Date(now.getTime() - 29 * 86400000)), until };
   }
   // Meta "maximum" ~37 meses; capamos em 90d no cache p/ não varrer metrics_cache sem teto.
   if (key === 'lifetime' || key === 'maximum') {
@@ -61,7 +61,7 @@ export function resolveDateRange(dateRange?: string): { since: string; until: st
     const lastLast = new Date(firstThis.getTime() - 86400000);
     return { since: iso(firstLast), until: iso(lastLast) };
   }
-  return { since: iso(new Date(now.getTime() - 7 * 86400000)), until };
+  return { since: iso(new Date(now.getTime() - 6 * 86400000)), until };
 }
 
 export type EstruturaDigitalAdsMetricsTotals = {
@@ -105,28 +105,78 @@ export function accumulateMetricsDoc(totals: EstruturaDigitalAdsMetricsTotals, m
   totals.rows += 1;
 }
 
-export function parseInsightRow(row: any) {
-  const actions = row.actions || [];
-  const actionValues = row.action_values || [];
-  const findAction = (...types: string[]) => {
-    const hit = actions.find((a: any) => types.includes(a.action_type));
-    return Number(hit?.value || 0);
+const campaignEventKeys = [
+  'linkClicks', 'landingPageViews', 'contentViews', 'addToCart', 'checkouts',
+  'paymentInfo', 'purchases', 'purchaseValue',
+] as const;
+
+export type CampaignEvents = Record<(typeof campaignEventKeys)[number], number | null>;
+export type CampaignFunnelMetrics = CampaignEvents & { impressions: number; spend: number };
+
+export type CampaignFunnelRow = CampaignFunnelMetrics & {
+  id: string;
+  name: string;
+  accountId: string;
+};
+
+const campaignFunnelVersion = 1;
+
+function reportedNumber(value: unknown): number | null {
+  if (typeof value !== 'number' && (typeof value !== 'string' || value.trim() === '')) return null;
+  const number = Number(value);
+  return Number.isFinite(number) && number >= 0 ? number : null;
+}
+
+function firstReportedAction(actions: Array<{ action_type: string; value?: unknown }>, ...types: string[]) {
+  for (const type of types) {
+    const value = reportedNumber(actions.find(action => action.action_type === type)?.value);
+    if (value !== null) return value;
+  }
+  return null;
+}
+
+export function summarizeCampaignFunnels(rows: Partial<CampaignFunnelMetrics>[]): CampaignFunnelMetrics {
+  const totals: CampaignFunnelMetrics = {
+    impressions: 0, spend: 0, linkClicks: null, landingPageViews: null, contentViews: null,
+    addToCart: null, checkouts: null, paymentInfo: null, purchases: null, purchaseValue: null,
   };
-  const findValue = (...types: string[]) => {
-    const hit = actionValues.find((a: any) => types.includes(a.action_type));
-    return Number(hit?.value || 0);
+  for (const row of rows) {
+    totals.impressions += reportedNumber(row.impressions) ?? 0;
+    totals.spend += reportedNumber(row.spend) ?? 0;
+    for (const key of campaignEventKeys) {
+      const value = reportedNumber(row[key]);
+      if (value !== null) totals[key] = (totals[key] ?? 0) + value;
+    }
+  }
+  return totals;
+}
+
+export function parseInsightRow(row: any) {
+  const actions = Array.isArray(row.actions) ? row.actions : [];
+  const actionValues = Array.isArray(row.action_values) ? row.action_values : [];
+  const findAction = (...types: string[]) => firstReportedAction(actions, ...types);
+  const purchaseTypes = ['omni_purchase', 'purchase', 'offsite_conversion.fb_pixel_purchase'];
+  const funnel: CampaignEvents = {
+    linkClicks: reportedNumber(row.inline_link_clicks) ?? findAction('link_click'),
+    landingPageViews: findAction('landing_page_view', 'omni_landing_page_view'),
+    contentViews: findAction('omni_view_content', 'view_content', 'offsite_conversion.fb_pixel_view_content', 'app_custom_event.fb_mobile_content_view'),
+    addToCart: findAction('omni_add_to_cart', 'add_to_cart', 'offsite_conversion.fb_pixel_add_to_cart'),
+    checkouts: findAction('omni_initiated_checkout', 'initiate_checkout', 'offsite_conversion.fb_pixel_initiate_checkout'),
+    paymentInfo: findAction('add_payment_info', 'offsite_conversion.fb_pixel_add_payment_info'),
+    purchases: findAction(...purchaseTypes),
+    purchaseValue: firstReportedAction(actionValues, ...purchaseTypes),
   };
 
-  const purchases = findAction('purchase', 'omni_purchase', 'offsite_conversion.fb_pixel_purchase');
-  const leads = findAction('lead', 'leadgen_grouped', 'offsite_conversion.fb_pixel_lead', 'onsite_conversion.lead_grouped');
-  const landingPageViews = findAction('landing_page_view', 'omni_landing_page_view');
-  const initiateCheckout = findAction('initiate_checkout', 'omni_initiated_checkout', 'offsite_conversion.fb_pixel_initiate_checkout');
+  const purchases = funnel.purchases ?? 0;
+  const leads = findAction('lead', 'leadgen_grouped', 'offsite_conversion.fb_pixel_lead', 'onsite_conversion.lead_grouped') ?? 0;
+  const landingPageViews = funnel.landingPageViews ?? 0;
+  const initiateCheckout = funnel.checkouts ?? 0;
   const conversations = findAction(
     'onsite_conversion.messaging_conversation_started_7d',
     'onsite_conversion.messaging_first_reply',
-  );
-  const engagement = findAction('post_engagement', 'page_engagement');
-  const purchaseValue = findValue('purchase', 'omni_purchase', 'offsite_conversion.fb_pixel_purchase');
+  ) ?? 0;
+  const engagement = findAction('post_engagement', 'page_engagement') ?? 0;
+  const purchaseValue = funnel.purchaseValue ?? 0;
 
   return {
     spend: Number(row.spend || 0),
@@ -145,6 +195,7 @@ export function parseInsightRow(row: any) {
     engagement,
     purchaseValue,
     conversionValue: purchaseValue,
+    funnel,
   };
 }
 
@@ -209,17 +260,18 @@ export async function writeMetricsCache(
     const entityId = row[`${level}_id`] || row.campaign_id;
     const date = row.date_start || row.date;
     const parsed = parseInsightRow(row);
-    return { entityId, date, parsed };
+    return { entityId, date, parsed, campaignName: typeof row.campaign_name === "string" ? row.campaign_name : null };
   }).filter((r) => r.entityId && r.date);
 
   for (let i = 0; i < parsedRows.length; i += BATCH) {
     const batch = db.batch();
-    for (const { entityId, date, parsed } of parsedRows.slice(i, i + BATCH)) {
+    for (const { entityId, date, parsed, campaignName } of parsedRows.slice(i, i + BATCH)) {
       batch.set(metricsRef.doc(`${level}_${entityId}_${date}`), {
         adAccountId: stripActPrefix(accountId),
         level,
         date,
         entityId,
+        campaignName,
         ...parsed,
         metrics: parsed,
         fetchedAt: new Date().toISOString(),
@@ -245,7 +297,7 @@ export async function pullInsightsForAccount(
       written += await writeMetricsCache(companyId, creds.accountId, level, rows);
       await getDb().collection(`${skyadsBase(companyId)}/insights_sync`)
         .doc(insightsCoverageKey(creds.accountId, level, since, until))
-        .set({ since, until, completed: true, fetchedAt: new Date().toISOString(), rows: rows.length });
+        .set({ since, until, completed: true, fetchedAt: new Date().toISOString(), rows: rows.length, campaignFunnelVersion });
     }
     return { written };
   } catch (err: any) {
@@ -255,6 +307,10 @@ export async function pullInsightsForAccount(
 }
 
 const METRICS_SCAN_CAP = 5000;
+
+function campaignReportLimit() {
+  return Object.assign(new Error('Selecione uma conta ou um período menor para consultar todas as campanhas.'), { code: 'campaign_report_limit' });
+}
 
 export function insightsCoverageKey(accountId: string, level: string, since: string, until: string) {
   return `${stripActPrefix(accountId)}_${level}_${since}_${until}`;
@@ -286,7 +342,7 @@ export async function readMetricsCache(
   daily?: Map<string, { spend: number; clicks: number }>,
 ) {
   const snap = await metricsQuery(companyId, since, until, accountId, level).get();
-  if (snap.size >= METRICS_SCAN_CAP) throw new Error('Metrics scan limit reached; narrow the account or date range');
+  if (snap.size >= METRICS_SCAN_CAP) throw campaignReportLimit();
 
   const wanted = accountId && accountId !== 'all' ? stripActPrefix(accountId) : null;
   const totals = emptyMetricsTotals();
@@ -306,31 +362,40 @@ export async function readMetricsCache(
   return totals;
 }
 
-/** Agrega metrics_cache por entityId no intervalo (1 query, sem N+1). */
-export async function readMetricsByEntity(
+export async function readCampaignFunnels(
   companyId: string,
   since: string,
   until: string,
-  opts: { accountId?: string; level?: string } = {},
-): Promise<{ byEntity: Record<string, EstruturaDigitalAdsMetricsTotals>; capped: boolean }> {
-  const db = getDb();
-  const snap = await metricsQuery(companyId, since, until, opts.accountId, opts.level).get();
+  accounts: Set<string>,
+  accountId?: string,
+): Promise<{ campaigns: CampaignFunnelRow[]; incomplete: boolean }> {
+  if (!accounts.size) return { campaigns: [], incomplete: false };
+  const snap = await metricsQuery(companyId, since, until, accountId, 'campaign').get();
+  if (snap.size >= METRICS_SCAN_CAP) throw campaignReportLimit();
 
-  const wanted = opts.accountId && opts.accountId !== 'all' ? stripActPrefix(opts.accountId) : null;
-  const level = opts.level;
-  const byEntity: Record<string, EstruturaDigitalAdsMetricsTotals> = {};
-
+  const grouped = new Map<string, { id: string; accountId: string; name: string; rows: Partial<CampaignFunnelMetrics>[] }>();
+  let incomplete = false;
   for (const doc of snap.docs) {
-    const m = doc.data() as any;
-    if (level && m.level && m.level !== level) continue;
-    if (wanted && stripActPrefix(m.adAccountId || '') !== wanted) continue;
-    const entityId = String(m.entityId || '');
-    if (!entityId) continue;
-    if (!byEntity[entityId]) byEntity[entityId] = emptyMetricsTotals();
-    accumulateMetricsDoc(byEntity[entityId], m);
+    const data = doc.data();
+    const id = String(data.entityId || '');
+    const account = stripActPrefix(data.adAccountId);
+    if (!id || !accounts.has(account)) continue;
+    const key = `${account}:${id}`;
+    const campaign = grouped.get(key) ?? { id, accountId: account, name: '', rows: [] };
+    if (typeof data.campaignName === 'string' && data.campaignName.trim()) campaign.name = data.campaignName;
+    if (!data.funnel) incomplete = true;
+    campaign.rows.push({
+      ...data.funnel,
+      impressions: data.impressions ?? data.metrics?.impressions,
+      spend: data.spend ?? data.metrics?.spend,
+    });
+    grouped.set(key, campaign);
   }
-
-  return { byEntity, capped: snap.size >= METRICS_SCAN_CAP };
+  const campaigns = [...grouped.values()].map(({ rows, ...campaign }) => ({
+    ...campaign,
+    ...summarizeCampaignFunnels(rows),
+  })).sort((a, b) => b.spend - a.spend || a.id.localeCompare(b.id));
+  return { campaigns, incomplete };
 }
 
 export async function ensureInsightsForCompany(
@@ -361,9 +426,14 @@ export async function ensureInsightsForCompany(
     .doc(insightsCoverageKey(doc.data()?.accountId, level, since, until))));
   const coverage = refs.length ? await db.getAll(...refs) : [];
   const coverageById = new Map(coverage.map(doc => [doc.id, doc.data()]));
-  const pending = unique.map(doc => ({ doc, levels: levels.filter(level => forceRefresh || !hasFreshInsightsCoverage(
-    coverageById.get(insightsCoverageKey(doc.data()?.accountId, level, since, until)), since, until,
-  )) })).filter(item => item.levels.length);
+  const pending = unique.map(doc => ({
+    doc,
+    levels: levels.filter(level => {
+      const cached = coverageById.get(insightsCoverageKey(doc.data()?.accountId, level, since, until));
+      return forceRefresh || !hasFreshInsightsCoverage(cached, since, until)
+        || (level === 'campaign' && cached?.campaignFunnelVersion !== campaignFunnelVersion);
+    }),
+  })).filter(item => item.levels.length);
   const tokenRefs = [...new Set(pending.map(item => item.doc.data()?.tokenRef).filter(Boolean))]
     .map(id => db.collection(`${skyadsBase(companyId)}/meta_tokens`).doc(id));
   const tokenDocs = tokenRefs.length ? await db.getAll(...tokenRefs) : [];

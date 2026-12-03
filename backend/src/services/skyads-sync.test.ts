@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { getEntities, getInsights } from './meta-ads-enhanced';
-import { hasFreshInsightsCoverage, insightsCoverageKey, singleSummaryCurrency } from './skyads-insights';
+import { hasFreshInsightsCoverage, insightsCoverageKey, parseInsightRow, singleSummaryCurrency, summarizeCampaignFunnels } from './skyads-insights';
 import { ensureInsightsForCompany } from './skyads-insights';
 import { getDb } from '../config/firebase';
 import { findObsoleteEntityDocs } from './skyads-sync';
@@ -165,7 +165,7 @@ for (const failFirst of [false, true]) {
         return [doc('shared', { encryptedToken: 'fake-test-token' })];
       }
       return refs.map(ref => doc(ref.id, !failFirst && ref.id.startsWith('222_')
-        ? { completed: true, since, until, fetchedAt: new Date().toISOString(), rows: 0 }
+        ? { completed: true, since, until, fetchedAt: new Date().toISOString(), rows: 0, campaignFunnelVersion: 1 }
         : undefined));
     });
     t.mock.method(db, 'batch', () => ({ set: () => {}, commit: async () => {} } as any));
@@ -186,3 +186,39 @@ for (const failFirst of [false, true]) {
     assert.ok(completed[0].startsWith(failFirst ? '222_' : '111_'));
   });
 }
+
+test('campaign funnel uses link clicks and de-duplicates Meta purchase aliases', () => {
+  const parsed = parseInsightRow({
+    impressions: '1000', clicks: '150', inline_link_clicks: '94', spend: '30',
+    actions: [
+      { action_type: 'link_click', value: '97' },
+      { action_type: 'landing_page_view', value: '70' },
+      { action_type: 'offsite_conversion.fb_pixel_view_content', value: '66' },
+      { action_type: 'offsite_conversion.fb_pixel_add_to_cart', value: '0' },
+      { action_type: 'offsite_conversion.fb_pixel_initiate_checkout', value: '7' },
+      { action_type: 'offsite_conversion.fb_pixel_purchase', value: '4' },
+      { action_type: 'omni_purchase', value: '5' },
+    ],
+    action_values: [
+      { action_type: 'offsite_conversion.fb_pixel_purchase', value: '100' },
+      { action_type: 'omni_purchase', value: '120' },
+    ],
+  });
+  assert.equal(parsed.clicks, 150);
+  assert.deepEqual(parsed.funnel, {
+    linkClicks: 94, landingPageViews: 70, contentViews: 66, addToCart: 0,
+    checkouts: 7, paymentInfo: null, purchases: 5, purchaseValue: 120,
+  });
+  assert.equal(parseInsightRow({ clicks: '12' }).funnel.linkClicks, null);
+});
+
+test('campaign totals distinguish missing events from reported zeros', () => {
+  const rows = [
+    { impressions: 140, spend: 12, linkClicks: 10, purchases: 1, purchaseValue: 39, addToCart: 0 },
+    { impressions: 45, spend: 5, purchases: null, purchaseValue: null, contentViews: 0 },
+  ];
+  assert.deepEqual(summarizeCampaignFunnels(rows), {
+    impressions: 185, spend: 17, linkClicks: 10, landingPageViews: null, contentViews: 0,
+    addToCart: 0, checkouts: null, paymentInfo: null, purchases: 1, purchaseValue: 39,
+  });
+});

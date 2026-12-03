@@ -206,8 +206,8 @@ export async function getEntities(accountId: string, level: string, token: strin
 export async function getInsights(accountId: string, token: string, since: string, until: string, level = 'campaign') {
   const id = String(accountId).replace(/^act_/, '');
   const fields = [
-    'campaign_id', 'adset_id', 'ad_id', 'date_start', 'date_stop',
-    'impressions', 'clicks', 'spend', 'reach', 'actions', 'action_values',
+    'campaign_id', 'campaign_name', 'adset_id', 'ad_id', 'date_start', 'date_stop',
+    'impressions', 'clicks', 'inline_link_clicks', 'spend', 'reach', 'actions', 'action_values',
     'cpc', 'cpm', 'ctr', 'cost_per_action_type',
   ].join(',');
   const url = `${META_GRAPH_URL}/act_${encodeURIComponent(id)}/insights?fields=${fields}&time_range=${encodeURIComponent(JSON.stringify({ since, until }))}&level=${encodeURIComponent(level)}&time_increment=1`;

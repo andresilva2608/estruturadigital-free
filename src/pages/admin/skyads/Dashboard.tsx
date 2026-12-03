@@ -51,6 +51,7 @@ export default function AdsDashboard() {
           <SelectTrigger aria-label="Período" className="w-40"><SelectValue /></SelectTrigger>
           <SelectContent><SelectItem value="today">Hoje</SelectItem><SelectItem value="yesterday">Ontem</SelectItem><SelectItem value="7d">Últimos 7 dias</SelectItem><SelectItem value="30d">Últimos 30 dias</SelectItem></SelectContent>
         </Select>
+        <Button variant="outline" asChild><Link to="/admin/skyads/campaigns">Ver funil das campanhas</Link></Button>
         <Button variant="outline" size="icon" aria-label="Atualizar dados da Meta" onClick={refresh} disabled={refreshing}><RefreshCw className={`size-4 ${refreshing ? 'animate-spin' : ''}`} /></Button>
       </div>
     </header>

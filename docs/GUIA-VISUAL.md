@@ -32,6 +32,12 @@ As capturas foram feitas com dados fictícios. Uma instalação nova começa com
 | --- | --- |
 | [![Menu de contas do Meta Ads](capturas/contas-meta.webp)](capturas/contas-meta.webp) | [![Configuração do Mercado Pago, Resend e Brevo](capturas/integracoes.webp)](capturas/integracoes.webp) |
 
+## Funil de campanhas
+
+| Modo claro | Modo escuro |
+| --- | --- |
+| [![Funil de uma campanha Meta Ads no modo claro](capturas/funil-campanhas-claro.webp)](capturas/funil-campanhas-claro.webp) | [![Funil de uma campanha Meta Ads no modo escuro](capturas/funil-campanhas-escuro.webp)](capturas/funil-campanhas-escuro.webp) |
+
 ## Login, área de membros e checkout
 
 | Login do administrador | Login do aluno |

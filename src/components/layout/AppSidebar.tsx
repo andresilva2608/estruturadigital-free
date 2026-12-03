@@ -117,7 +117,7 @@ export function AppSidebar({ collapsed, setCollapsed, mobileOpen, setMobileOpen 
   };
 
   const isActive = (path: string) => {
-    if (path === "/admin") {
+    if (path === "/admin" || path === "/admin/skyads") {
       return location.pathname === "/admin";
     }
     return location.pathname.startsWith(path);
@@ -271,6 +271,7 @@ export function AppSidebar({ collapsed, setCollapsed, mobileOpen, setMobileOpen 
               )}
               <div className="space-y-1">
                 <NavLink item={{ title: "Dashboard", href: "/admin/skyads", icon: Megaphone }} />
+                <NavLink item={{ title: "Campanhas", href: "/admin/skyads/campaigns", icon: BarChart3 }} />
                 <NavLink item={{ title: "Contas", href: "/admin/skyads/accounts", icon: Target }} />
               </div>
             </div>

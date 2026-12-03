@@ -39,6 +39,12 @@ O agente deve abrir os painéis e executar os passos abaixo com os acessos autor
 2. Para enviar eventos pela API de Conversões, abra o **Gerenciador de Eventos** com a permissão do titular. Selecione o Pixel do projeto, abra **Configurações → API de Conversões → Configurar manualmente** e gere o token de acesso. Preencha **Tracking → Pixels** com o ID do Pixel e o token da API de Conversões. Esse token serve para eventos do Pixel. A autorização OAuth da seção de anúncios é feita separadamente pelo botão **Conectar com Meta Ads**. [Token da API de Conversões](https://developers.facebook.com/documentation/ads-commerce/conversions-api/get-started)
 3. Salve e teste um evento real de validação em uma página ou oferta de teste autorizada. Confira a chegada no Gerenciador de Eventos e informe o resultado, sem incluir o token.
 
+## Funil de campanhas na Meta
+
+Em **Anúncios → Campanhas**, selecione a conta e o período. Clique no nome da campanha na tabela para abrir seu funil individual. O painel usa o relatório de anúncios da Meta e a configuração de rastreamento da conta. Os eventos disponíveis dependem do Pixel ou da API de Conversões configurados para os anúncios. [Insights da Meta](https://developers.facebook.com/documentation/ads-commerce/marketing-api/insights)
+
+O funil mostra impressões, cliques no link, visualizações da página de destino, visualizações de conteúdo, adições ao carrinho, inícios de checkout, dados de pagamento adicionados e compras atribuídas. Os cartões mostram gasto, receita atribuída, ROAS, CTR do link, chegada à página, conversão do checkout e CPA. As taxas dividem as contagens de eventos do período. O consolidado monetário exige contas na mesma moeda.
+
 ## Domínio público do checkout
 
 Abra **Admin → Projetos → Configurações → Domínios** e salve o subdomínio de pagamentos da sua empresa depois de configurar DNS e HTTPS. `pay.estruturadigital-free.example.invalid` é um exemplo reservado. Troque-o pelo endereço real da sua instalação. Autorize esse endereço em `ALLOWED_ORIGINS` se o backend estiver em outro domínio.

@@ -34,6 +34,7 @@ import StudentCertificates from "./pages/student/Certificates";
 import StudentSupport from "./pages/student/Support";
 import AdminTickets from "./pages/admin/Tickets";
 import EstruturaDigitalAdsDashboard from "./pages/admin/skyads/Dashboard";
+import AdsCampaigns from "./pages/admin/skyads/Campaigns";
 import EstruturaDigitalAdsAccounts from "./pages/admin/skyads/Accounts";
 import ProjectSlug from "./pages/public/ProjectSlug";
 import ProjectLegalPage from "./pages/public/ProjectLegalPage";
@@ -101,6 +102,7 @@ const App = () => (
                 <Route path="tickets" element={<AdminTickets />} />
                 <Route path="integrations" element={<IntegrationsPage />} />
                 <Route path="skyads" element={<EstruturaDigitalAdsDashboard />} />
+                <Route path="skyads/campaigns" element={<AdsCampaigns />} />
                 <Route path="skyads/accounts" element={<EstruturaDigitalAdsAccounts />} />
               </Route>
 
