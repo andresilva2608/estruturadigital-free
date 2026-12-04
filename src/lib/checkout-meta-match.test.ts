@@ -38,3 +38,14 @@ it('uses normalized contact hashes and keeps them out of a privacy-limited Pixel
     .toEqual({ status: 'queued', reason: 'privacy', fields: [] });
   expect(sdk.mock.calls).toEqual([['trackSingle', '123', 'Purchase', event, { eventID: 'purchase_example' }]]);
 });
+
+it('can match a lead with only a phone without changing the purchase contract', async () => {
+  const { webcrypto, createHash } = await import('node:crypto');
+  const { checkoutMetaMatch } = await import('./checkout-meta-match');
+  vi.stubGlobal('crypto', webcrypto);
+  const buyer = { email: '', name: '', phone: '(11) 91234-5678' };
+  await expect(checkoutMetaMatch(buyer)).resolves.toBeUndefined();
+  await expect(checkoutMetaMatch(buyer, { allowWithoutEmail: true })).resolves.toEqual({
+    ph: createHash('sha256').update('5511912345678').digest('hex'),
+  });
+});

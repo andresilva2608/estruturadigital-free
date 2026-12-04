@@ -135,13 +135,13 @@ router.post('/events', optionalAuth(), async (req: Request, res: Response) => {
     const direct = directTypes.includes(type);
     const checkoutView = type === 'checkout_start' && data?.step === 'checkout_view';
     const limited = data?.suppressMetaMatching === true || req.get('sec-gpc') === '1' || req.get('dnt') === '1';
-    const checkoutContact = type === 'checkout_interaction' && catalogProductId && !limited;
+    const checkoutContact = (type === 'checkout_interaction' || type === 'lead') && catalogProductId && !limited;
     const sendDirect = direct && !checkoutView && companyId && projectId
       && data?.source !== 'admin_test' && data?.metaDispatch !== false;
     const delivery = sendDirect ? fireProjectCapi({
       companyId, projectId, type, productId: resolvedProductId,
       ip, userAgent, fbp: data?.fbp, fbc: data?.fbc, url: pageUrl || undefined,
-      customerId: sameTenant && type !== 'checkout_interaction' ? req.user?.customerId : undefined,
+      customerId: sameTenant && type !== 'checkout_interaction' && type !== 'lead' ? req.user?.customerId : undefined,
       checkoutMatch: checkoutContact ? req.body.checkoutMatch : undefined,
       checkoutOrigin: checkoutContact ? req.get('origin') : undefined,
       checkoutStudent: checkoutContact && sameTenant && req.user?.role === 'student' && req.user.email && req.user.customerId

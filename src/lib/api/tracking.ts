@@ -3,7 +3,7 @@ import type { TrackingEvent, TrackingEventType, UTMParams, PaginatedResponse } f
 import { getMetaFbp, getMetaFbc, generateEventId } from '@/lib/utils/meta-tracking';
 
 export interface TrackEventData {
-  type: TrackingEventType | 'view_content' | 'checkout_interaction' | 'add_payment_info';
+  type: TrackingEventType | 'lead' | 'view_content' | 'checkout_interaction' | 'add_payment_info';
   checkoutMatch?: Record<string, string>;
   productId?: string;
   lessonId?: string;

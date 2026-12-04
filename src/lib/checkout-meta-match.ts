@@ -7,11 +7,12 @@ export function allowsCheckoutMetaMatch(limitedDataUse: boolean | undefined): bo
 }
 
 /** Hash only the contact fields from the submitted Brazilian checkout, in memory. */
-export async function checkoutMetaMatch(buyer: Buyer): Promise<CheckoutMetaMatch | undefined> {
+export async function checkoutMetaMatch(buyer: Buyer, opts: { allowWithoutEmail?: boolean } = {}): Promise<CheckoutMetaMatch | undefined> {
   try {
     const email = buyer.email.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return;
-    const values: CheckoutMetaMatch = { em: email };
+    const values: CheckoutMetaMatch = {};
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) values.em = email;
+    else if (!opts.allowWithoutEmail) return;
     const names = buyer.name.normalize('NFC').trim().toLowerCase().split(/\s+/);
     const last = names[names.length - 1];
     const validName = /^\p{L}[\p{L}'’-]*$/u;
@@ -19,6 +20,7 @@ export async function checkoutMetaMatch(buyer: Buyer): Promise<CheckoutMetaMatch
     if (names.length > 1 && validName.test(last)) values.ln = last;
     const digits = buyer.phone.replace(/\D/g, '');
     if (/^\d{10,11}$/.test(digits)) values.ph = '55' + digits;
+    if (!values.em && !values.ph) return;
     const hashed: CheckoutMetaMatch = {};
     await Promise.all((Object.keys(values) as (keyof CheckoutMetaMatch)[]).map(async key => {
       const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(values[key]!));

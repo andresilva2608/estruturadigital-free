@@ -46,6 +46,7 @@ export interface CheckoutData {
     id: string;
     name: string;
     slug?: string;
+    checkoutOrigins?: string[];
     theme?: Record<string, unknown>;
     settings?: Record<string, unknown>;
     branding?: {

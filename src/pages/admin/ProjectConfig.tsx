@@ -2550,7 +2550,7 @@ async function handle(req) {
                   <div>
                     <Label htmlFor="browser-meta-matching">Correspondência avançada na Meta</Label>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      Usa dados de contato com hash no início do checkout pela API de Conversões e na compra confirmada pelo Pixel. Respeita as preferências de privacidade do navegador.
+                      Usa dados de contato com hash no início do checkout e no lead pela API de Conversões e na compra confirmada pelo Pixel. Respeita as preferências de privacidade do navegador.
                     </p>
                   </div>
                   <Switch id="browser-meta-matching" checked={browserMetaMatching}

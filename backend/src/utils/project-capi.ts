@@ -48,7 +48,7 @@ export async function fireProjectCapi(opts: {
       fbp: metaBrowserId(opts.fbp),
       fbc: metaBrowserId(opts.fbc),
     };
-    if (opts.type === 'checkout_interaction' && !limited && settings.checkout?.browserMetaMatching === true
+    if ((opts.type === 'checkout_interaction' || opts.type === 'lead') && !limited && settings.checkout?.browserMetaMatching === true
       && checkoutOriginAllowed(opts.checkoutOrigin, project)) {
       const contact = checkoutContactHashes(opts.checkoutMatch);
       Object.assign(userData, contact);

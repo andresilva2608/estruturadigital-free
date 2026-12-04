@@ -1,3 +1,4 @@
+import { projectCheckoutOrigins } from '../../../utils/checkout-meta-origin';
 import { FieldValue } from 'firebase-admin/firestore';
 import { publicCheckoutSettings, publicProductCheckout, publicTrackingConfig } from '../../../utils/public-project-settings';
 import { metaSourceUrl } from '../../../services/meta-capi';
@@ -328,6 +329,7 @@ async function buildCheckoutPayload(db: any, offerId: string) {
         id: projectData.id,
         name: projectData.name,
         slug: projectData.slug,
+        checkoutOrigins: projectCheckoutOrigins(projectData),
         theme: projectData.theme,
         settings: publicCheckoutSettings(projectData.settings),
         branding: projectData.branding,

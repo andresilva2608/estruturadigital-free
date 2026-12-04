@@ -1,3 +1,4 @@
+import { createCheckoutLead } from '@/lib/checkout-lead';
 import { allowsCheckoutMetaMatch, checkoutMetaMatch, createBrowserReceiptProof, observePurchasePixel,
   sendCheckoutPixelObservation, type CheckoutMetaMatch, type CheckoutPixelObservation } from '@/lib/checkout-meta-match';
 import { generateEventId, getMetaFbc, getMetaFbp } from '@/lib/utils/meta-tracking';
@@ -341,9 +342,11 @@ export default function Checkout() {
   const measuredPaymentMethods = useRef(new Set<string>());
   const metaBuyer = useRef<{ orderId: string; pixelId?: string; fields?: CheckoutMetaMatch; proof?: string }>();
   const observedPurchase = useRef<string>();
+  const checkoutLead = useRef<ReturnType<typeof createCheckoutLead>>();
 
   // API
   const { data: checkoutData, isLoading, error: loadError } = useCheckoutData(offerId || "");
+  const eligibleCheckoutOrigin = checkoutData?.project.checkoutOrigins?.includes(window.location.origin) === true;
   const processPayment = useProcessPayment();
   const claimFree = useClaimFree();
 
@@ -368,17 +371,41 @@ export default function Checkout() {
 
   // Auto-save Lead
   const saveLead = useCallback(async (step: string) => {
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !checkoutData?.product?.id) return;
-    
+    if (!checkoutData?.product?.id || !offerId || checkoutData.offer.id !== offerId) return;
+    const usableEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+    const usablePhone = /^\d{10,11}$/.test(phone.replace(/\D/g, ''));
+    if (!usableEmail && !usablePhone) return;
+
+    const { company, project, product } = checkoutData;
+    const scope = [company.id, project.id, offerId].join('/');
+    if (checkoutLead.current?.scope !== scope) {
+      checkoutLead.current = createCheckoutLead(scope, () => generateEventId('Lead'));
+    }
+
+    const settings = project.settings;
+    const pixelId = typeof settings?.fbPixelId === 'string' ? settings.fbPixelId : undefined;
+    const enabled = (settings?.trackingEvents as Record<string, boolean> | undefined)?.Lead !== false;
+    const optedIn = (settings?.checkout as { browserMetaMatching?: boolean } | undefined)?.browserMetaMatching === true;
+    const privacyAllows = allowsCheckoutMetaMatch(settings?.enableLdu === true);
+    const metaDispatch = eligibleCheckoutOrigin && Boolean(pixelId) && enabled;
+    void checkoutLead.current.report(async eventId => {
+      const checkoutMatch = metaDispatch && optedIn && privacyAllows
+        ? await checkoutMetaMatch({ email, name, phone }, { allowWithoutEmail: true }) : undefined;
+      return trackingApi.trackStep("lead", {
+        checkoutMatch,
+        productId: product.id, projectId: project.id, offerId, utm,
+        data: { step, eventId, sky_click_id: skyAdsTracking.sky_click_id, fbclid: skyAdsTracking.fbclid,
+          metaDispatch, suppressMetaMatching: !privacyAllows },
+      });
+    }, metaDispatch && pixelId ? eventId => {
+      if (!window.fbq) return false;
+      window.fbq('trackSingle', pixelId, 'Lead', {}, { eventID: eventId });
+      return true;
+    } : undefined).catch(() => {});
+
+    if (!usableEmail) return;
     try {
       const attr = skyAdsTracking.last_touch || storedTouch?.last_touch;
-      trackingApi.trackStep("lead" as any, {
-        productId: checkoutData.product.id,
-        projectId: checkoutData.project.id,
-        offerId,
-        utm,
-        data: { step, email, sky_click_id: skyAdsTracking.sky_click_id },
-      }).catch(() => {});
       const productId = checkoutData.product.id;
       const prevKey = `leadPrevEmail:${productId}`;
       let previousEmail: string | undefined;
@@ -414,7 +441,7 @@ export default function Checkout() {
     } catch (e) {
       console.warn("Failed to auto-save lead:", e);
     }
-  }, [email, name, phone, cpf, checkoutData, offerId, utm, skyAdsTracking, storedTouch]);
+  }, [email, name, phone, cpf, checkoutData, offerId, utm, skyAdsTracking, storedTouch, eligibleCheckoutOrigin]);
 
   // Debounced auto-save on field blur/change
   useEffect(() => {
@@ -423,6 +450,8 @@ export default function Checkout() {
         saveLead(paymentMethod ? 'payment' : 'personal_info');
       } else if (email) {
         saveLead('email');
+      } else if (phone) {
+        saveLead('personal_info');
       }
     }, 2000); // Save after 2s of inactivity
 
@@ -614,7 +643,8 @@ export default function Checkout() {
   function firePixelEvents(event: string, data: Record<string, unknown>, eventId = generateEventId(event)) {
     const pixelId = projectSettings.fbPixelId;
     const buyer = metaBuyer.current;
-    const allowed = checkoutSettings.browserMetaMatching === true && allowsCheckoutMetaMatch(projectSettings.enableLdu);
+    const allowed = eligibleCheckoutOrigin && offer?.id === offerId && checkoutSettings.browserMetaMatching === true
+      && allowsCheckoutMetaMatch(projectSettings.enableLdu);
     if (event === "Purchase" && typeof data.transaction_id === "string") {
       if (observedPurchase.current === data.transaction_id) return;
       observedPurchase.current = data.transaction_id;
@@ -645,7 +675,7 @@ export default function Checkout() {
         },
       };
       if (type === 'checkout_interaction' && pixelId && allowed) {
-        void checkoutMetaMatch({ email, name, phone })
+        void checkoutMetaMatch({ email, name, phone }, { allowWithoutEmail: true })
           .then(checkoutMatch => trackingApi.trackStep(type, { ...step, checkoutMatch })).catch(() => {});
       } else {
         void trackingApi.trackStep(type, step).catch(() => {});
@@ -661,9 +691,16 @@ export default function Checkout() {
   }
 
   function measurePaymentMethod(method: string) {
-    if (!peAddPaymentInfo || measuredPaymentMethods.current.has(method)) return;
+    if (measuredPaymentMethods.current.has(method)) return;
     measuredPaymentMethods.current.add(method);
-    firePixelEvents("AddPaymentInfo", { value: total, currency: "BRL", payment_method: method });
+    if (peAddPaymentInfo) {
+      firePixelEvents("AddPaymentInfo", { value: total, currency: "BRL", payment_method: method });
+    } else if (project?.id && product?.id) {
+      void trackingApi.trackStep("add_payment_info", {
+        productId: product.id, projectId: project.id, offerId, utm,
+        data: { step: "add_payment_info", payment_method: method, metaDispatch: false },
+      }).catch(() => {});
+    }
   }
 
   function navigateAfterPurchase(path: string) {
@@ -830,7 +867,7 @@ export default function Checkout() {
     try {
       const pixelId = projectSettings.fbPixelId;
       const suppressMatching = !allowsCheckoutMetaMatch(projectSettings.enableLdu);
-      const optedIn = checkoutSettings.browserMetaMatching === true && !isFree;
+      const optedIn = eligibleCheckoutOrigin && checkoutSettings.browserMetaMatching === true && !isFree;
       const [fields, browserProof] = await Promise.all([
         optedIn && pixelId && pePurchase && !suppressMatching ? checkoutMetaMatch({ email, name, phone }) : undefined,
         optedIn ? createBrowserReceiptProof() : undefined,
@@ -985,8 +1022,10 @@ export default function Checkout() {
   const handleFirstInteraction = () => {
     if (!peInitiateCheckout || peInitiateCheckoutTiming !== 'on_interaction') return;
     if (initiateCheckoutFired.current || !product?.id) return;
-    const awaitingContact = checkoutSettings.browserMetaMatching === true && projectSettings.fbPixelId
-      && allowsCheckoutMetaMatch(projectSettings.enableLdu) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+    const usableContact = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
+      || /^\d{10,11}$/.test(phone.replace(/\D/g, ''));
+    const awaitingContact = eligibleCheckoutOrigin && checkoutSettings.browserMetaMatching === true
+      && projectSettings.fbPixelId && allowsCheckoutMetaMatch(projectSettings.enableLdu) && !usableContact;
     if (awaitingContact) return;
     initiateCheckoutFired.current = true;
     firePixelEvents("InitiateCheckout", {
@@ -1450,13 +1489,6 @@ export default function Checkout() {
                     onClick={() => {
                       setPaymentMethod("pix");
                       measurePaymentMethod("pix");
-                      trackingApi.trackStep("add_payment_info" as any, {
-                        productId: product?.id,
-                        projectId: checkoutData?.project?.id,
-                        offerId,
-                        utm,
-                        data: { step: "add_payment_info", payment_method: "pix" },
-                      }).catch(() => {});
                     }}
                     className={`p-4 border-2 rounded-lg text-center transition-all ${
                       paymentMethod === "pix"
@@ -1488,13 +1520,6 @@ export default function Checkout() {
                     onClick={() => {
                       setPaymentMethod("credit_card");
                       measurePaymentMethod("credit_card");
-                      trackingApi.trackStep("add_payment_info" as any, {
-                        productId: product?.id,
-                        projectId: checkoutData?.project?.id,
-                        offerId,
-                        utm,
-                        data: { step: "add_payment_info", payment_method: "credit_card" },
-                      }).catch(() => {});
                     }}
                     className={`p-4 border-2 rounded-lg text-center transition-all ${
                       paymentMethod === "credit_card"
@@ -1526,13 +1551,6 @@ export default function Checkout() {
                     onClick={() => {
                       setPaymentMethod("boleto");
                       measurePaymentMethod("boleto");
-                      trackingApi.trackStep("add_payment_info" as any, {
-                        productId: product?.id,
-                        projectId: checkoutData?.project?.id,
-                        offerId,
-                        utm,
-                        data: { step: "add_payment_info", payment_method: "boleto" },
-                      }).catch(() => {});
                     }}
                     className={`p-4 border-2 rounded-lg text-center transition-all ${
                       paymentMethod === "boleto"

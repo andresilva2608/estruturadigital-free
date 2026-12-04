@@ -14,6 +14,7 @@
   var ready = false;
   var cfg = null;
   var siteOwnsPixel = current && current.getAttribute("data-meta-mode") === "external";
+  var delegateScroll = current && current.getAttribute("data-scroll-pixel") === "script";
   var projectId = (current && current.getAttribute("data-project")) || "";
   var companyId = (current && current.getAttribute("data-company")) || "";
 
@@ -238,9 +239,10 @@
   function pairedEvent(type, data) {
     if (!eventOn(type)) return;
     var eventId = uuid();
-    send(type, Object.assign({}, data, { eventId: eventId, metaDispatch: !siteOwnsPixel }));
     var pixelId = cfg && cfg.pixels && cfg.pixels.fbPixelId;
-    if (!siteOwnsPixel && pixelId && window.fbq) {
+    var dispatch = !siteOwnsPixel || (delegateScroll && type === "ViewContent" && !!pixelId);
+    send(type, Object.assign({}, data, { eventId: eventId, metaDispatch: dispatch }));
+    if (dispatch && pixelId && window.fbq) {
       window.fbq("trackSingle", pixelId, type, {}, { eventID: eventId });
     }
   }

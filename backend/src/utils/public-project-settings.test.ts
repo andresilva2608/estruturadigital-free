@@ -82,3 +82,13 @@ test('checkout matching accepts four valid hashes and the configured store origi
   assert.equal(checkoutOriginAllowed('https://other.example.invalid', project), false);
   assert.equal(checkoutOriginAllowed(undefined, project), false);
 });
+
+test('checkout origin list normalizes project domains and rejects insecure external hosts', async () => {
+  const { checkoutOriginAllowed, projectCheckoutOrigins } = await import('./checkout-meta-origin');
+  const project = { payDomain: ' PAY.EXAMPLE.INVALID ', appDomain: 'https://app.example.invalid/path',
+    domain: 'http://insecure.example.invalid' };
+  assert.ok(projectCheckoutOrigins(project).includes('https://pay.example.invalid'));
+  assert.ok(projectCheckoutOrigins(project).includes('https://app.example.invalid'));
+  assert.equal(checkoutOriginAllowed('http://insecure.example.invalid', project), false);
+  assert.equal(checkoutOriginAllowed('https://pay.example.invalid', undefined), false);
+});
