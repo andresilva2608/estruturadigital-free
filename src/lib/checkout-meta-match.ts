@@ -30,3 +30,55 @@ export async function checkoutMetaMatch(buyer: Buyer): Promise<CheckoutMetaMatch
     return undefined;
   }
 }
+
+export interface CheckoutPixelObservation {
+  status: 'called' | 'queued' | 'skipped' | 'error';
+  reason?: 'purchase_disabled' | 'pixel_missing' | 'sdk_missing' | 'privacy' | 'buyer_unavailable' | 'init_error' | 'track_error';
+  fields: string[];
+}
+
+export async function createBrowserReceiptProof() {
+  try {
+    const proof = crypto.randomUUID();
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(proof));
+    return { proof, hash: Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('') };
+  } catch { return undefined; }
+}
+
+export function observePurchasePixel(pixelId: string | undefined, eventId: string, data: Record<string, unknown>,
+  match: CheckoutMetaMatch | undefined, allowed: boolean): CheckoutPixelObservation {
+  if (!pixelId) return { status: 'skipped', reason: 'pixel_missing', fields: [] };
+  const pixel = window.fbq;
+  if (typeof pixel !== 'function') return { status: 'skipped', reason: 'sdk_missing', fields: [] };
+  let fields: string[] = [];
+  let reason: CheckoutPixelObservation['reason'] = allowed ? 'buyer_unavailable' : 'privacy';
+  if (match && allowed) {
+    try {
+      pixel('init', pixelId, match);
+      fields = Object.keys(match);
+      reason = undefined;
+    } catch { reason = 'init_error'; }
+  }
+  try {
+    const payload = match ? { value: data.value, currency: data.currency, num_items: data.num_items } : data;
+    const status = typeof pixel.callMethod === 'function' ? 'called' : 'queued';
+    pixel('trackSingle', pixelId, 'Purchase', payload, { eventID: eventId });
+    return { status, fields, ...(reason && { reason }) };
+  } catch { return { status: 'error', fields, reason: 'track_error' }; }
+}
+
+/** Keep the report alive during navigation. Retrying never sends another conversion. */
+export async function sendCheckoutPixelObservation(orderId: string, proof: string, observation: CheckoutPixelObservation) {
+  const base = import.meta.env.VITE_API_BASE_URL || '/api/v1';
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await fetch(base + '/tracking/checkout-meta-observation', {
+        method: 'POST', credentials: 'omit', keepalive: true,
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orderId, proof, ...observation }),
+        signal: AbortSignal.timeout?.(8000),
+      });
+      if (response.ok || (response.status < 500 && response.status !== 409 && response.status !== 429)) return;
+    } catch { /* Network failures must never block the receipt page. */ }
+    if (attempt === 0) await new Promise(resolve => setTimeout(resolve, 1200));
+  }
+}

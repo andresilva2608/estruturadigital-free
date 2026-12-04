@@ -1,4 +1,5 @@
-import { allowsCheckoutMetaMatch, checkoutMetaMatch, type CheckoutMetaMatch } from '@/lib/checkout-meta-match';
+import { allowsCheckoutMetaMatch, checkoutMetaMatch, createBrowserReceiptProof, observePurchasePixel,
+  sendCheckoutPixelObservation, type CheckoutMetaMatch, type CheckoutPixelObservation } from '@/lib/checkout-meta-match';
 import { generateEventId, getMetaFbc, getMetaFbp } from '@/lib/utils/meta-tracking';
 import { contrastForegroundHSL } from "@/lib/tenant-theme";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
@@ -132,15 +133,9 @@ function maskPhone(value: string): string {
 const registeredCheckoutPixels = new Set<string>();
 let matchedCheckoutDocument = false;
 
-function fireBrowserEvents(eventName: string, data: Record<string, unknown>, eventId: string, pixelId?: string, match?: CheckoutMetaMatch) {
+function fireBrowserEvents(eventName: string, data: Record<string, unknown>, eventId: string, pixelId?: string) {
   try {
     if (window.fbq && pixelId) {
-      if (match) {
-        try {
-          window.fbq("init", pixelId, match);
-          matchedCheckoutDocument = true;
-        } catch { /* The conversion still works without advanced matching. */ }
-      }
       window.fbq("trackSingle", pixelId, eventName, data, { eventID: eventId });
     }
     // Google Ads
@@ -344,7 +339,8 @@ export default function Checkout() {
   const initiateCheckoutFired = useRef(false);
   const viewedOffer = useRef<string>();
   const measuredPaymentMethods = useRef(new Set<string>());
-  const metaBuyer = useRef<{ orderId: string; pixelId: string; fields: CheckoutMetaMatch }>();
+  const metaBuyer = useRef<{ orderId: string; pixelId?: string; fields?: CheckoutMetaMatch; proof?: string }>();
+  const observedPurchase = useRef<string>();
 
   // API
   const { data: checkoutData, isLoading, error: loadError } = useCheckoutData(offerId || "");
@@ -618,21 +614,49 @@ export default function Checkout() {
   function firePixelEvents(event: string, data: Record<string, unknown>, eventId = generateEventId(event)) {
     const pixelId = projectSettings.fbPixelId;
     const buyer = metaBuyer.current;
-    const match = event === "Purchase" && buyer?.pixelId === pixelId && buyer?.orderId === data.transaction_id
-      && checkoutSettings.browserMetaMatching === true && allowsCheckoutMetaMatch(projectSettings.enableLdu)
-      ? buyer?.fields : undefined;
-    fireBrowserEvents(event, data, eventId, pixelId, match);
+    const allowed = checkoutSettings.browserMetaMatching === true && allowsCheckoutMetaMatch(projectSettings.enableLdu);
+    if (event === "Purchase" && typeof data.transaction_id === "string") {
+      if (observedPurchase.current === data.transaction_id) return;
+      observedPurchase.current = data.transaction_id;
+      const match = buyer?.orderId === data.transaction_id && buyer.pixelId === pixelId ? buyer.fields : undefined;
+      const observation = observePurchasePixel(pixelId, eventId, data, match, allowed);
+      if (observation.fields.length) {
+        matchedCheckoutDocument = true;
+        // A cached document can still contain the Pixel initialized for this buyer.
+        window.addEventListener('pageshow', page => {
+          if (page.persisted) window.location.reload();
+        }, { once: true });
+      }
+      reportPurchaseObservation(data.transaction_id, observation);
+      fireBrowserEvents(event, data, eventId);
+    } else {
+      fireBrowserEvents(event, data, eventId, pixelId);
+    }
+
     const types = { ViewContent: "view_content", InitiateCheckout: "checkout_interaction", AddPaymentInfo: "add_payment_info" } as const;
     const type = types[event as keyof typeof types];
     if (type && project?.id && product?.id) {
-      void trackingApi.trackStep(type, {
+      const step = {
         projectId: project.id, productId: product.id, offerId, utm,
         data: {
           eventId, amount: data.value, payment_method: data.payment_method, step: type,
           fbclid: skyAdsTracking.fbclid,
           suppressMetaMatching: !allowsCheckoutMetaMatch(projectSettings.enableLdu),
         },
-      }).catch(() => {});
+      };
+      if (type === 'checkout_interaction' && pixelId && allowed) {
+        void checkoutMetaMatch({ email, name, phone })
+          .then(checkoutMatch => trackingApi.trackStep(type, { ...step, checkoutMatch })).catch(() => {});
+      } else {
+        void trackingApi.trackStep(type, step).catch(() => {});
+      }
+    }
+  }
+
+  function reportPurchaseObservation(order: string, observation: CheckoutPixelObservation) {
+    const buyer = metaBuyer.current;
+    if (buyer?.orderId === order && buyer.proof) {
+      void sendCheckoutPixelObservation(order, buyer.proof, observation);
     }
   }
 
@@ -744,6 +768,7 @@ export default function Checkout() {
   // PIX polling - redirect on success
   useEffect(() => {
     if (orderStatus?.status === "paid") {
+      if (orderId && !pePurchase) reportPurchaseObservation(orderId, { status: "skipped", fields: [], reason: "purchase_disabled" });
       // Track purchase
       if (product?.id) {
         if (pePurchase && orderId) {
@@ -790,6 +815,7 @@ export default function Checkout() {
       if (!paymentMethod) return setError("Selecione uma forma de pagamento");
     }
 
+    handleFirstInteraction();
     setIsProcessing(true);
 
     // TikTok PlaceAnOrder — when user actually attempts to pay
@@ -804,11 +830,13 @@ export default function Checkout() {
     try {
       const pixelId = projectSettings.fbPixelId;
       const suppressMatching = !allowsCheckoutMetaMatch(projectSettings.enableLdu);
-      const fields = pixelId && pePurchase && !isFree && !suppressMatching
-        && checkoutSettings.browserMetaMatching === true
-        ? await checkoutMetaMatch({ email, name, phone }) : undefined;
+      const optedIn = checkoutSettings.browserMetaMatching === true && !isFree;
+      const [fields, browserProof] = await Promise.all([
+        optedIn && pixelId && pePurchase && !suppressMatching ? checkoutMetaMatch({ email, name, phone }) : undefined,
+        optedIn ? createBrowserReceiptProof() : undefined,
+      ]);
       const rememberMetaBuyer = (paidOrderId?: string) => {
-        if (paidOrderId && pixelId && fields) metaBuyer.current = { orderId: paidOrderId, pixelId, fields };
+        if (paidOrderId && optedIn) metaBuyer.current = { orderId: paidOrderId, pixelId, fields, proof: browserProof?.proof };
       };
       const commonData = {
         offerId: offerId!,
@@ -818,6 +846,7 @@ export default function Checkout() {
         customerPhone: phone.replace(/\D/g, ""),
         orderBumpIds: selectedBumps,
         tracking: {
+          ...(browserProof && { browserReceiptHash: browserProof.hash }),
           utm,
           ...skyAdsTracking,
           fbp: getMetaFbp(),
@@ -876,6 +905,9 @@ export default function Checkout() {
         rememberMetaBuyer(result.orderId);
 
         if (result.status === "paid") {
+          if (!pePurchase && result.orderId) {
+            reportPurchaseObservation(result.orderId, { status: "skipped", fields: [], reason: "purchase_disabled" });
+          }
           // Track purchase
           if (product?.id) {
             if (pePurchase && result.orderId) {
@@ -894,7 +926,7 @@ export default function Checkout() {
               }, `purchase_${result.orderId}`);
             }
           }
-          navigateAfterPurchase(`/checkout/success?orderId=${result.orderId}`);
+          navigateAfterPurchase(result.orderId ? `/checkout/success?orderId=${result.orderId}` : "/checkout/success");
         } else if (result.status === "pending") {
           navigate(`/checkout/pending?orderId=${result.orderId}`);
         } else {
@@ -953,6 +985,9 @@ export default function Checkout() {
   const handleFirstInteraction = () => {
     if (!peInitiateCheckout || peInitiateCheckoutTiming !== 'on_interaction') return;
     if (initiateCheckoutFired.current || !product?.id) return;
+    const awaitingContact = checkoutSettings.browserMetaMatching === true && projectSettings.fbPixelId
+      && allowsCheckoutMetaMatch(projectSettings.enableLdu) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+    if (awaitingContact) return;
     initiateCheckoutFired.current = true;
     firePixelEvents("InitiateCheckout", {
       value: offer?.price,
@@ -1322,6 +1357,7 @@ export default function Checkout() {
                   onBlur={() => {
                     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
                     setFieldErrors(prev => ({ ...prev, email: !emailRegex.test(email) }));
+                    handleFirstInteraction();
                   }}
                   placeholder="Digite seu email para receber a compra"
                   className={`w-full px-3 py-2.5 bg-card text-foreground border rounded-md placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent text-sm ${fieldErrors.email ? 'border-destructive focus:ring-destructive' : 'border-input'}`}

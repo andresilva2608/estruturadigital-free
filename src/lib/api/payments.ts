@@ -1,3 +1,4 @@
+import type { CheckoutPixelObservation } from '@/lib/checkout-meta-match';
 import api from './client';
 
 export interface MercadoPagoConfig {
@@ -116,6 +117,10 @@ export interface ClaimFreeResult {
 }
 
 export interface Order {
+  metaBrowserExpected?: boolean;
+  conversionDelivery?: {
+    metaBrowser?: CheckoutPixelObservation & { observedAt: string; eventId: string };
+  };
   id: string;
   offerId: string;
   productId: string;

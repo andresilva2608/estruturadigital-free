@@ -496,6 +496,9 @@ router.post('/process', async (req: Request, res: Response) => {
     }
 
     const { offer: offerData, product: productData, company: companyData, companyId, projectId } = result;
+    const { browserReceiptHash, ...paymentTracking } = body.tracking || {};
+    const observeBrowser = result.project.settings?.checkout?.browserMetaMatching === true
+      && typeof browserReceiptHash === 'string' && /^[a-f0-9]{64}$/.test(browserReceiptHash);
 
     // Get MP access token: product-level override takes precedence over company global
     const rawMpToken2 =
@@ -601,7 +604,7 @@ router.post('/process', async (req: Request, res: Response) => {
         amount: recurringAmount,
         currency: 'BRL',
         tracking: {
-          ...body.tracking,
+          ...paymentTracking,
           client_ip: req.ip || null,
           user_agent: req.get('User-Agent') || null,
           event_source_url: metaSourceUrl(body.tracking?.event_source_url) || null,
@@ -818,7 +821,8 @@ router.post('/process', async (req: Request, res: Response) => {
       currency: 'BRL',
       status: orderStatus,
       tracking: {
-        ...body.tracking,
+        ...paymentTracking,
+        ...(observeBrowser && { browserReceiptHash }),
         client_ip: req.ip || null,
         user_agent: req.get('User-Agent') || null,
         event_source_url: metaSourceUrl(body.tracking?.event_source_url) || null,
@@ -1016,22 +1020,6 @@ router.get('/status/:orderId', async (req: Request, res: Response) => {
 
             if (newStatus === 'paid') {
               await grantCustomerAccess(db, externalRef, payment, orderDoc.id);
-              // Track purchase conversion for Meta CAPI
-              await publishEvent(TOPICS.TRACKING, {
-                type: 'purchase',
-                companyId: order.companyId || externalRef.c || externalRef.companyId,
-                projectId: order.projectId || externalRef.r || externalRef.projectId,
-                productId: order.productId || externalRef.p || externalRef.productId,
-                data: {
-                  orderId: orderDoc.id,
-                  value: order.amount,
-                  currency: order.currency || 'BRL',
-                  email: order.customerEmail,
-                  phone: order.customerPhone,
-                  eventId: orderDoc.id,
-                },
-                timestamp: new Date().toISOString(),
-              });
             } else if (newStatus === 'cancelled' || newStatus === 'refunded') {
               await revokeCustomerAccess(db, externalRef, payment, newStatus);
             }
@@ -1219,23 +1207,6 @@ router.post('/webhook/:companyId', async (req: Request, res: Response) => {
 
       if (orderStatus === 'paid' && shouldGrant) {
         await grantCustomerAccess(db, externalRef, payment, orderDoc.id);
-        // Track purchase conversion for Meta CAPI
-        const existingOrder = orderDoc.data();
-        await publishEvent(TOPICS.TRACKING, {
-          type: 'purchase',
-          companyId: existingOrder.companyId || externalRef.c || externalRef.companyId,
-          projectId: existingOrder.projectId || externalRef.r || externalRef.projectId,
-          productId: existingOrder.productId || externalRef.p || externalRef.productId,
-          data: {
-            orderId: orderDoc.id,
-            value: existingOrder.amount,
-            currency: existingOrder.currency || 'BRL',
-            email: existingOrder.customerEmail,
-            phone: existingOrder.customerPhone,
-            eventId: orderDoc.id,
-          },
-          timestamp: new Date().toISOString(),
-        });
       } else if (orderStatus === 'cancelled' || orderStatus === 'refunded') {
         await revokeCustomerAccess(db, externalRef, payment, orderStatus);
       }
@@ -2226,7 +2197,11 @@ router.get('/orders', authMiddleware(['admin', 'superadmin']), tenantMiddleware(
     const paginated = orders.slice(start, start + limitNum);
 
     res.json({
-      data: paginated,
+      data: paginated.map(({ tracking, ...order }) => {
+        if (!tracking?.browserReceiptHash) return { ...order, tracking };
+        const { browserReceiptHash, ...safeTracking } = tracking;
+        return { ...order, tracking: safeTracking, metaBrowserExpected: true };
+      }),
       pagination: { page: pageNum, limit: limitNum, total },
     });
   } catch (error) {

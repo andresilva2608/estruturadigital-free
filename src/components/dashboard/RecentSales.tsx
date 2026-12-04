@@ -1,3 +1,4 @@
+import { MetaBrowserReceipt } from './MetaBrowserReceipt';
 import { motion } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -90,6 +91,8 @@ export function RecentSales() {
                     {productNames.get(order.productId) || order.productId}
                   </span>
                 </p>
+                {(order.metaBrowserExpected || order.conversionDelivery?.metaBrowser) &&
+                  <MetaBrowserReceipt receipt={order.conversionDelivery?.metaBrowser} />}
               </div>
 
               <div className="text-right shrink-0">

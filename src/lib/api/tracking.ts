@@ -4,6 +4,7 @@ import { getMetaFbp, getMetaFbc, generateEventId } from '@/lib/utils/meta-tracki
 
 export interface TrackEventData {
   type: TrackingEventType | 'view_content' | 'checkout_interaction' | 'add_payment_info';
+  checkoutMatch?: Record<string, string>;
   productId?: string;
   lessonId?: string;
   projectId?: string;
@@ -96,9 +97,10 @@ export const trackingApi = {
   trackPurchase: (productId: string, data?: Record<string, unknown>, utm?: UTMParams, extra?: { projectId?: string }) =>
     trackingApi.track({ type: 'purchase', productId, data, utm, projectId: extra?.projectId }),
 
-  trackStep: (type: TrackEventData['type'], opts: { productId?: string; projectId?: string; offerId?: string; data?: Record<string, unknown>; utm?: UTMParams }) =>
+  trackStep: (type: TrackEventData['type'], opts: { checkoutMatch?: Record<string, string>; productId?: string; projectId?: string; offerId?: string; data?: Record<string, unknown>; utm?: UTMParams }) =>
     trackingApi.track({
       type,
+      checkoutMatch: opts.checkoutMatch,
       productId: opts.productId,
       projectId: opts.projectId,
       utm: opts.utm,

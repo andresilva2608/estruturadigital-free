@@ -49,7 +49,9 @@ O funil mostra impressões, cliques no link, visualizações da página de desti
 
 Em **Projetos → Tracking → Pixels**, salve o Pixel e o token da API de Conversões do projeto. Abra **Testar eventos** no Gerenciador de Eventos da Meta, copie o código e use **Testar conexão com a Meta** no painel. A tela confirma o recebimento de um evento de diagnóstico.
 
-O checkout associa os eventos do navegador e do servidor por ID. A confirmação do pagamento gera a compra no servidor. Para ativar os dados com hash no Pixel do navegador, use **Configurações do projeto → Checkout → Correspondência avançada no Pixel**. Esse envio fica restrito à compra confirmada e respeita o uso limitado de dados, Global Privacy Control e Do Not Track. [Parâmetros da API de Conversões](https://developers.facebook.com/docs/marketing-api/conversions-api/parameters/)
+O checkout associa os eventos do navegador e do servidor por ID. A confirmação do pagamento gera a compra no servidor. Para ativar a correspondência avançada, use **Configurações do projeto → Checkout → Correspondência avançada na Meta**. A API de Conversões pode usar dados de contato com hash no início do checkout. O Pixel pode usá-los na compra confirmada. A configuração respeita o uso limitado de dados, Global Privacy Control e Do Not Track. [Parâmetros da API de Conversões](https://developers.facebook.com/docs/marketing-api/conversions-api/parameters/)
+
+Em **Últimas Vendas**, o diagnóstico mostra se o navegador chamou o Pixel e quais campos foram usados. Confira o recebimento no Gerenciador de Eventos da Meta.
 
 Se a página de vendas gerencia os próprios eventos da Meta, configure o script de tracking com `data-meta-mode="external"`. Nesse modo o script registra a atividade apenas para a instância e deixa os envios à Meta com a página.
 

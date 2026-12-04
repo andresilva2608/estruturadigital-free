@@ -1,6 +1,7 @@
+import { checkoutOriginAllowed } from './checkout-meta-origin';
 import { isIP } from 'node:net';
 import { getDb } from '../config/firebase';
-import { metaBrowserId, metaMatchData, projectMetaSource, sendMetaCAPI, mapEventToMeta } from '../services/meta-capi';
+import { hashData, metaBrowserId, metaMatchData, projectMetaSource, sendMetaCAPI, mapEventToMeta } from '../services/meta-capi';
 import { decryptSecret } from './encryption';
 
 export async function fireProjectCapi(opts: {
@@ -21,6 +22,9 @@ export async function fireProjectCapi(opts: {
   orderId?: string;
   eventId?: string;
   suppressMatching?: boolean;
+  checkoutMatch?: unknown;
+  checkoutOrigin?: string;
+  checkoutStudent?: { email: string; customerId: string };
 }): Promise<void> {
   try {
     if (!opts.companyId || !opts.projectId) return;
@@ -44,6 +48,14 @@ export async function fireProjectCapi(opts: {
       fbp: metaBrowserId(opts.fbp),
       fbc: metaBrowserId(opts.fbc),
     };
+    if (opts.type === 'checkout_interaction' && !limited && settings.checkout?.browserMetaMatching === true
+      && checkoutOriginAllowed(opts.checkoutOrigin, project)) {
+      const contact = checkoutContactHashes(opts.checkoutMatch);
+      Object.assign(userData, contact);
+      if (contact.em && opts.checkoutStudent && contact.em === hashData(opts.checkoutStudent.email)) {
+        Object.assign(userData, { external_id: hashData(opts.checkoutStudent.customerId) });
+      }
+    }
     await sendMetaCAPI(settings.fbPixelId, decryptSecret(settings.fbAccessToken), [{
       event_name: eventName,
       event_time: Math.floor(Date.now() / 1000),
@@ -63,4 +75,15 @@ export async function fireProjectCapi(opts: {
   } catch {
     console.warn('Não foi possível enviar o evento de conversão.');
   }
+}
+
+export function checkoutContactHashes(value: unknown): Record<string, string> {
+  if (!value || typeof value !== 'object') return {};
+  const fields = value as Record<string, unknown>;
+  const hashes: Record<string, string> = {};
+  for (const key of ['em', 'ph', 'fn', 'ln']) {
+    const hash = fields[key];
+    if (typeof hash === 'string' && /^[a-f0-9]{64}$/.test(hash)) hashes[key] = hash;
+  }
+  return hashes;
 }

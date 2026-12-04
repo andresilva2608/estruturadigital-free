@@ -2548,9 +2548,9 @@ async function handle(req) {
                 </div>
                 <div className="flex items-start justify-between gap-4 rounded-lg border border-border p-4">
                   <div>
-                    <Label htmlFor="browser-meta-matching">Correspondência avançada no Pixel</Label>
+                    <Label htmlFor="browser-meta-matching">Correspondência avançada na Meta</Label>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      Usa e-mail, telefone e nome com hash no evento de compra confirmada do navegador. Respeita o uso limitado de dados e as preferências de privacidade do navegador.
+                      Usa dados de contato com hash no início do checkout pela API de Conversões e na compra confirmada pelo Pixel. Respeita as preferências de privacidade do navegador.
                     </p>
                   </div>
                   <Switch id="browser-meta-matching" checked={browserMetaMatching}

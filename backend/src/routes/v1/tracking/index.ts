@@ -1,3 +1,5 @@
+import { readRateLimitMiddleware } from '../../../middleware/rateLimit';
+import { browserReceiptInput, recordCheckoutBrowserReceipt } from '../../../services/checkout-meta-browser-receipt';
 import { randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
 import { getOrSet, cacheKey } from '../../../utils/ttl-cache';
@@ -14,6 +16,17 @@ import { inferAttribution } from '../../../utils/attribution';
 import { fireProjectCapi } from '../../../utils/project-capi';
 
 const router = Router();
+
+router.post('/checkout-meta-observation', readRateLimitMiddleware, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const input = browserReceiptInput.safeParse(req.body);
+  if (!input.success) return res.sendStatus(400);
+  try {
+    return res.sendStatus(await recordCheckoutBrowserReceipt(getDb(), input.data, req.get('origin')));
+  } catch {
+    return res.sendStatus(503);
+  }
+});
 
 // POST /api/v1/tracking/events - Track an event (public with optional auth)
 router.post('/events', optionalAuth(), async (req: Request, res: Response) => {
@@ -57,7 +70,7 @@ router.post('/events', optionalAuth(), async (req: Request, res: Response) => {
     });
     const pageUrl = metaSourceUrl(data?.url) || metaSourceUrl(data?.href) || metaSourceUrl(referer) || null;
     const safeData = { ...data, url: pageUrl } as Record<string, unknown>;
-    for (const key of ['email', 'phone', 'name', 'cpf', 'customerEmail', 'customerPhone']) delete safeData[key];
+    for (const key of ['email', 'phone', 'name', 'cpf', 'customerEmail', 'customerPhone', 'checkoutMatch']) delete safeData[key];
     if (safeData.href) safeData.href = metaSourceUrl(safeData.href) || null;
     if (safeData.referrer) safeData.referrer = metaSourceUrl(safeData.referrer) || null;
     const eventDoc: Record<string, unknown> = {
@@ -120,14 +133,22 @@ router.post('/events', optionalAuth(), async (req: Request, res: Response) => {
     const directTypes = ['page_view', 'PageView', 'view_content', 'ViewContent', 'checkout_start', 'InitiateCheckout',
       'checkout_interaction', 'lead', 'Lead', 'AddPaymentInfo', 'add_payment_info', 'AddToCart', 'add_to_cart'];
     const direct = directTypes.includes(type);
-    const sendDirect = direct && companyId && projectId && data?.source !== 'admin_test' && data?.metaDispatch !== false;
+    const checkoutView = type === 'checkout_start' && data?.step === 'checkout_view';
+    const limited = data?.suppressMetaMatching === true || req.get('sec-gpc') === '1' || req.get('dnt') === '1';
+    const checkoutContact = type === 'checkout_interaction' && catalogProductId && !limited;
+    const sendDirect = direct && !checkoutView && companyId && projectId
+      && data?.source !== 'admin_test' && data?.metaDispatch !== false;
     const delivery = sendDirect ? fireProjectCapi({
       companyId, projectId, type, productId: resolvedProductId,
       ip, userAgent, fbp: data?.fbp, fbc: data?.fbc, url: pageUrl || undefined,
-      customerId: sameTenant ? req.user?.customerId : undefined,
+      customerId: sameTenant && type !== 'checkout_interaction' ? req.user?.customerId : undefined,
+      checkoutMatch: checkoutContact ? req.body.checkoutMatch : undefined,
+      checkoutOrigin: checkoutContact ? req.get('origin') : undefined,
+      checkoutStudent: checkoutContact && sameTenant && req.user?.role === 'student' && req.user.email && req.user.customerId
+        ? { email: req.user.email, customerId: req.user.customerId } : undefined,
       value: typeof data?.amount === 'number' ? data.amount : undefined,
       eventId: typeof data?.eventId === 'string' && data.eventId.length <= 160 ? data.eventId : undefined,
-      suppressMatching: data?.suppressMetaMatching === true,
+      suppressMatching: limited,
     }) : undefined;
     await Promise.all([
       publishEvent(TOPICS.TRACKING, {

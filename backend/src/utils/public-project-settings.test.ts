@@ -70,3 +70,15 @@ test('Meta receives normalized hashes and only the public part of the source URL
   assert.equal(mapEventToMeta('checkout_interaction'), 'InitiateCheckout');
   assert.equal(mapEventToMeta('add_payment_info'), 'AddPaymentInfo');
 });
+
+
+test('checkout matching accepts four valid hashes and the configured store origin', async () => {
+  const { checkoutContactHashes } = await import('./project-capi');
+  const { checkoutOriginAllowed } = await import('./checkout-meta-origin');
+  const hash = 'a'.repeat(64);
+  assert.deepEqual(checkoutContactHashes({ em: hash, ph: '1234', fn: 'Cliente', cpf: hash, external_id: hash }), { em: hash });
+  const project = { payDomain: 'pay.example.invalid' };
+  assert.equal(checkoutOriginAllowed('https://pay.example.invalid', project), true);
+  assert.equal(checkoutOriginAllowed('https://other.example.invalid', project), false);
+  assert.equal(checkoutOriginAllowed(undefined, project), false);
+});
