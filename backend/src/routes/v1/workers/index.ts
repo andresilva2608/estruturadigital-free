@@ -1,3 +1,4 @@
+import { decryptSecret } from '../../../utils/encryption';
 import { Router, Request, Response } from 'express';
 import { getDb } from '../../../config/firebase';
 import { generateSignedUrl, uploadFile } from '../../../config/storage';
@@ -6,7 +7,7 @@ import { publishEvent, TOPICS } from '../../../config/pubsub';
 import { insertTrackingEvent } from '../../../config/bigquery';
 import { processNotification } from '../../../services/email';
 import { NotificationPayload, EmailEvent } from '../../../services/email/types';
-import { sendMetaCAPI, hashData, mapEventToMeta } from '../../../services/meta-capi';
+import { sendMetaCAPI, metaSourceUrl, hashData, mapEventToMeta } from '../../../services/meta-capi';
 
 const router = Router();
 
@@ -38,7 +39,7 @@ router.post('/tracking', async (req: Request, res: Response) => {
     const db = getDb();
 
     // Store event in Firestore
-    await db.collection('tracking_events').add({
+    if (!message.alreadyRecorded) await db.collection('tracking_events').add({
       type,
       companyId,
       projectId,
@@ -105,6 +106,8 @@ router.post('/tracking', async (req: Request, res: Response) => {
       console.warn('BigQuery insert failed (non-blocking):', bqError);
       // Non-blocking: Firestore aggregates are already updated
     }
+
+    if (message.metaHandled || /^purchase$/i.test(type)) return res.json({ processed: true });
 
     // Process Meta CAPI (project config cached in memory for 5 min to avoid per-event Firestore reads)
     try {
@@ -183,7 +186,7 @@ router.post('/tracking', async (req: Request, res: Response) => {
 
             // event_source_url is required for website events per Meta docs
             const websiteOrigin = projectData?.appDomain ? `https://${projectData.appDomain}` : (process.env.FRONTEND_URL || 'http://localhost:5173');
-            const eventSourceUrl = data?.url || new URL(projectData?.slug ? `/p/${encodeURIComponent(projectData.slug)}` : '/', websiteOrigin).href;
+            const eventSourceUrl = metaSourceUrl(data?.url) || new URL(projectData?.slug ? `/p/${encodeURIComponent(projectData.slug)}` : '/', websiteOrigin).href;
             
             const capiEvent: any = {
               event_name: metaEventName,
@@ -203,7 +206,7 @@ router.post('/tracking', async (req: Request, res: Response) => {
 
             await sendMetaCAPI(
               settings.fbPixelId,
-              settings.fbAccessToken,
+              decryptSecret(settings.fbAccessToken),
               [capiEvent]
             );
           }

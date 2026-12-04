@@ -1,3 +1,4 @@
+import { adminProject, storeMetaToken } from '../../../utils/project-meta-token';
 import { Router, Request, Response } from 'express';
 import { authMiddleware } from '../../../middleware/auth';
 import { tenantMiddleware, validateTenantAccess } from '../../../middleware/tenant';
@@ -9,6 +10,10 @@ const router = Router();
 
 // All routes require admin
 router.use(authMiddleware(['admin', 'superadmin']));
+router.use((_req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  next();
+});
 
 // GET /api/v1/projects
 router.get('/', tenantMiddleware(), validateTenantAccess(), async (req: Request, res: Response) => {
@@ -54,7 +59,7 @@ router.get('/', tenantMiddleware(), validateTenantAccess(), async (req: Request,
         .count().get();
 
       return {
-        ...project,
+        ...adminProject(project),
         products: productsCount,
         customers: customersCount.data().count,
       };
@@ -82,7 +87,7 @@ router.get('/:id', tenantMiddleware(), validateTenantAccess(), async (req: Reque
       return res.status(404).json({ error: 'Project not found' });
     }
 
-    res.json({ id: doc.id, ...doc.data() });
+    res.json(adminProject({ ...doc.data(), id: doc.id, settings: doc.data()?.settings }));
   } catch (error) {
     console.error('Get project error:', error);
     res.status(500).json({ error: 'Failed to fetch project' });
@@ -147,12 +152,10 @@ router.get('/:id/stats', tenantMiddleware(), validateTenantAccess(), async (req:
 // POST /api/v1/projects
 router.post('/', tenantMiddleware(), validateTenantAccess(), async (req: Request, res: Response) => {
   try {
-    console.log('[Create Project] Request body:', JSON.stringify(req.body));
     console.log('[Create Project] Company ID:', req.companyId);
 
     // Validate request data
     const data = createProjectSchema.parse(req.body);
-    console.log('[Create Project] Validated data:', JSON.stringify(data));
 
     const db = getDb();
 
@@ -187,7 +190,7 @@ router.post('/', tenantMiddleware(), validateTenantAccess(), async (req: Request
       },
       theme: data.theme || {},
       branding: data.branding || {},
-      settings: data.settings || {},
+      settings: storeMetaToken(data.settings || {}),
       createdAt: now,
       updatedAt: now,
     };
@@ -223,12 +226,12 @@ router.post('/', tenantMiddleware(), validateTenantAccess(), async (req: Request
       integrations: { webhooks: [], n8nFlows: [], agents: [] },
       theme: data.theme || {},
       branding: data.branding || {},
-      settings: data.settings || {},
+      settings: projectData.settings,
       createdAt: now.toISOString(),
       updatedAt: now.toISOString(),
     };
 
-    res.status(201).json(response);
+    res.status(201).json(adminProject(response));
   } catch (error) {
     console.error('[Create Project] Error details:', error);
     if (error instanceof Error) {
@@ -257,15 +260,20 @@ router.put('/:id', tenantMiddleware(), validateTenantAccess(), async (req: Reque
       .collection('companies').doc(req.companyId!)
       .collection('projects').doc(id);
 
-    const doc = await docRef.get();
-    if (!doc.exists) {
-      return res.status(404).json({ error: 'Project not found' });
-    }
-
-    const updateData = { ...data, updatedAt: new Date() };
-    await docRef.update(updateData);
-
-    res.json({ id, ...doc.data(), ...updateData });
+    const project = await db.runTransaction(async tx => {
+      const doc = await tx.get(docRef);
+      if (!doc.exists) return null;
+      const current = doc.data()!;
+      const updateData = {
+        ...data,
+        ...(data.settings ? { settings: storeMetaToken(data.settings, current.settings?.fbAccessToken) } : {}),
+        updatedAt: new Date(),
+      };
+      tx.update(docRef, updateData);
+      return adminProject({ ...current, ...updateData, id });
+    });
+    if (!project) return res.status(404).json({ error: 'Project not found' });
+    res.json(project);
   } catch (error) {
     console.error('Update project error:', error);
     res.status(500).json({ error: 'Failed to update project' });

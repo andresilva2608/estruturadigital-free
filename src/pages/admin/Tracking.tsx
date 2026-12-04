@@ -130,6 +130,13 @@ export default function Tracking() {
   const [pixels, setPixels] = useState<Pixel[]>([]);
   const [fbPixelId, setFbPixelId] = useState("");
   const [fbAccessToken, setFbAccessToken] = useState("");
+  const [metaTestCode, setMetaTestCode] = useState("");
+  const [metaTesting, setMetaTesting] = useState(false);
+  const [metaTestResult, setMetaTestResult] = useState("");
+  useEffect(() => {
+    setMetaTestCode("");
+    setMetaTestResult("");
+  }, [projectId]);
   const [clarityId, setClarityId] = useState("");
   const [gaId, setGaId] = useState("");
   const [tiktokPixelId, setTiktokPixelId] = useState("");
@@ -164,7 +171,7 @@ export default function Tracking() {
     const settings = (project as any)?.settings || trackingConfig?.settings;
     if (!settings) return;
     if (typeof settings.fbPixelId === "string") setFbPixelId(settings.fbPixelId);
-    if (typeof settings.fbAccessToken === "string") setFbAccessToken(settings.fbAccessToken);
+    setFbAccessToken(typeof settings.fbAccessToken === "string" ? settings.fbAccessToken : "");
     if (typeof settings.clarityId === "string") setClarityId(settings.clarityId);
     if (typeof settings.gaId === "string") setGaId(settings.gaId);
     if (typeof settings.tiktokPixelId === "string") setTiktokPixelId(settings.tiktokPixelId);
@@ -272,6 +279,21 @@ export default function Tracking() {
       toast.error(eventError || "Falha no teste de tracking.");
     }
   };
+
+  async function testSavedMetaConnection() {
+    if (!projectId || metaTesting) return;
+    setMetaTesting(true);
+    setMetaTestResult("");
+    try {
+      const result = await trackingApi.testMeta(projectId, metaTestCode.trim());
+      setMetaTestResult(`A Meta recebeu o evento de diagnóstico. ID ${result.eventId}.`);
+    } catch (error) {
+      const apiError = error as { response?: { data?: { error?: string } } };
+      setMetaTestResult(apiError.response?.data?.error || "O teste não foi confirmado. Tente novamente.");
+    } finally {
+      setMetaTesting(false);
+    }
+  }
 
   const addPixel = (type: Pixel["type"]) => {
     const typeNames = {
@@ -528,10 +550,23 @@ export default function Tracking() {
               <div className="grid gap-2">
                 <Label>Access Token — API de Conversões (CAPI)</Label>
                 <Input type="password" className="font-mono" value={fbAccessToken} onChange={(e) => setFbAccessToken(e.target.value)} placeholder="EAA... (Events Manager → Configurações → API de conversões)" />
-                <p className="text-xs text-muted-foreground">Sem este token o Meta só vê o que o navegador envia. Com ele o servidor reenvia Purchase e InitiateCheckout.</p>
+                <p className="text-xs text-muted-foreground">Sem este token o Meta só vê o que o navegador envia. Com ele o servidor envia as conversões com o mesmo ID usado pelo Pixel.</p>
               </div>
               <InstallCheck check={checkById("facebook")} />
               <InstallCheck check={checkById("capi")} />
+              <div className="grid gap-2">
+                <Label htmlFor="meta-test-code">Código da aba Testar eventos da Meta</Label>
+                <Input id="meta-test-code" value={metaTestCode} onChange={e => {
+                  setMetaTestCode(e.target.value.toUpperCase());
+                  setMetaTestResult("");
+                }} placeholder="Código TEST" autoComplete="off" maxLength={36} />
+                <p className="text-xs text-muted-foreground">O teste usa o Pixel e o token salvos e envia o IP e o navegador desta sessão.</p>
+                <Button variant="outline" className="justify-self-start"
+                  disabled={metaTesting || !/^TEST[A-Z0-9]{1,32}$/.test(metaTestCode.trim())} onClick={testSavedMetaConnection}>
+                  {metaTesting ? "Enviando teste…" : "Testar conexão com a Meta"}
+                </Button>
+                {metaTestResult && <p role="status" className="text-sm">{metaTestResult}</p>}
+              </div>
             </CardContent>
           </Card>
 

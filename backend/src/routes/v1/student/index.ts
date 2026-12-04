@@ -1,3 +1,4 @@
+import { publicStudentSettings } from '../../../utils/public-project-settings';
 import { Router, Request, Response } from 'express';
 import { FieldValue } from 'firebase-admin/firestore';
 import { authMiddleware } from '../../../middleware/auth';
@@ -1272,6 +1273,7 @@ router.post('/tickets', async (req: Request, res: Response) => {
 
 // GET /api/v1/student/project-config - public branding/theme for student area
 router.get('/project-config', async (req: Request, res: Response) => {
+  res.set('Cache-Control', 'private, no-store');
   try {
     const db = getDb();
     const user = req.user!;
@@ -1293,7 +1295,7 @@ router.get('/project-config', async (req: Request, res: Response) => {
     res.json({
       name: project.name,
       theme: project.theme || {},
-      settings: project.settings || {},
+      settings: publicStudentSettings(project.settings),
       branding: project.branding || {},
     });
   } catch (error) {

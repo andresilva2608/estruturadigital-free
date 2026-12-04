@@ -3,7 +3,7 @@ import type { TrackingEvent, TrackingEventType, UTMParams, PaginatedResponse } f
 import { getMetaFbp, getMetaFbc, generateEventId } from '@/lib/utils/meta-tracking';
 
 export interface TrackEventData {
-  type: TrackingEventType;
+  type: TrackingEventType | 'view_content' | 'checkout_interaction' | 'add_payment_info';
   productId?: string;
   lessonId?: string;
   projectId?: string;
@@ -29,8 +29,8 @@ function enrichData(baseData?: Record<string, unknown>): Record<string, unknown>
   return {
     ...baseData,
     fbp: getMetaFbp(),
-    fbc: getMetaFbc(),
-    url: typeof window !== 'undefined' ? window.location.href : undefined,
+    fbc: getMetaFbc(typeof baseData?.fbclid === "string" ? baseData.fbclid : undefined),
+    url: typeof window !== 'undefined' ? window.location.origin + window.location.pathname : undefined,
     referrer: typeof document !== 'undefined' ? document.referrer : undefined,
   };
 }
@@ -43,7 +43,7 @@ export const trackingApi = {
       projectId: eventData.projectId,
       data: enrichData({
         ...eventData.data,
-        eventId: generateEventId(eventData.type),
+        eventId: eventData.data?.eventId || generateEventId(eventData.type),
       }),
     });
     return data;
@@ -61,6 +61,11 @@ export const trackingApi = {
     checks: { id: string; label: string; ok: boolean; detail: string; optional?: boolean }[];
   }> => {
     const { data } = await api.get('/tracking/verify', { params: { projectId } });
+    return data;
+  },
+
+  testMeta: async (projectId: string, testEventCode: string): Promise<{ received: number; eventId: string }> => {
+    const { data } = await api.post('/tracking/meta-test', { projectId, testEventCode });
     return data;
   },
 
@@ -91,7 +96,7 @@ export const trackingApi = {
   trackPurchase: (productId: string, data?: Record<string, unknown>, utm?: UTMParams, extra?: { projectId?: string }) =>
     trackingApi.track({ type: 'purchase', productId, data, utm, projectId: extra?.projectId }),
 
-  trackStep: (type: TrackingEventType, opts: { productId?: string; projectId?: string; offerId?: string; data?: Record<string, unknown>; utm?: UTMParams }) =>
+  trackStep: (type: TrackEventData['type'], opts: { productId?: string; projectId?: string; offerId?: string; data?: Record<string, unknown>; utm?: UTMParams }) =>
     trackingApi.track({
       type,
       productId: opts.productId,

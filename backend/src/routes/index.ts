@@ -1,3 +1,4 @@
+import { publicCheckoutSettings, publicEventFlags, publicPixelSettings, publicStudentSettings } from '../utils/public-project-settings';
 import { Router, Request, Response } from 'express';
 import { getDb } from '../config/firebase';
 import { publicDomainRateLimitMiddleware } from '../middleware/rateLimit';
@@ -29,24 +30,8 @@ function sanitizePublicProject(project: any, projectId: string, companyId: strin
       description: project.branding?.description,
     },
     settings: {
-      vitrineStyle: s.vitrineStyle,
-      cardSize: s.cardSize,
-      loginLayout: s.loginLayout,
-      loginBgUrl: s.loginBgUrl,
-      loginWelcomeText: s.loginWelcomeText,
-      colors: s.colors,
-      support: s.support ? { whatsapp: s.support.whatsapp, email: s.support.email } : undefined,
-      loginSupport: s.loginSupport
-        ? { whatsapp: s.loginSupport.whatsapp, whatsappMessage: s.loginSupport.whatsappMessage }
-        : undefined,
-      // Pixel IDs are public identifiers (not secrets)
-      fbPixelId: s.fbPixelId,
-      gaId: s.gaId,
-      gtmId: s.gtmId,
-      tiktokPixelId: s.tiktokPixelId,
-      kwaiPixelId: s.kwaiPixelId,
-      clarityId: s.clarityId,
-      // Excluded: fbAccessToken, webhooks, n8nFlows, agents, invoiceWebhook, *Token/*Secret/*Key
+      ...publicStudentSettings(s),
+      checkout: publicCheckoutSettings(s).checkout,
     },
   };
 }
@@ -150,16 +135,8 @@ router.get('/public/tracking-config', publicDomainRateLimitMiddleware, async (re
       payDomain: data.payDomain || null,
       appDomain: data.appDomain || null,
       domain: data.domain || null,
-      pixels: {
-        fbPixelId: s.fbPixelId || '',
-        enableLdu: !!s.enableLdu,
-        gaId: s.gaId || '',
-        gtmId: s.gtmId || '',
-        tiktokPixelId: s.tiktokPixelId || '',
-        kwaiPixelId: s.kwaiPixelId || '',
-        clarityId: s.clarityId || '',
-      },
-      events: s.trackingEvents || {},
+      pixels: publicPixelSettings(s),
+      events: publicEventFlags(s.trackingEvents),
     });
   } catch (error) {
     console.error('tracking-config error:', error);

@@ -45,6 +45,14 @@ Em **Anúncios → Campanhas**, selecione a conta e o período. Clique no nome d
 
 O funil mostra impressões, cliques no link, visualizações da página de destino, visualizações de conteúdo, adições ao carrinho, inícios de checkout, dados de pagamento adicionados e compras atribuídas. Os cartões mostram gasto, receita atribuída, ROAS, CTR do link, chegada à página, conversão do checkout e CPA. As taxas dividem as contagens de eventos do período. O consolidado monetário exige contas na mesma moeda.
 
+## Conversões do checkout na Meta
+
+Em **Projetos → Tracking → Pixels**, salve o Pixel e o token da API de Conversões do projeto. Abra **Testar eventos** no Gerenciador de Eventos da Meta, copie o código e use **Testar conexão com a Meta** no painel. A tela confirma o recebimento de um evento de diagnóstico.
+
+O checkout associa os eventos do navegador e do servidor por ID. A confirmação do pagamento gera a compra no servidor. Para ativar os dados com hash no Pixel do navegador, use **Configurações do projeto → Checkout → Correspondência avançada no Pixel**. Esse envio fica restrito à compra confirmada e respeita o uso limitado de dados, Global Privacy Control e Do Not Track. [Parâmetros da API de Conversões](https://developers.facebook.com/docs/marketing-api/conversions-api/parameters/)
+
+Se a página de vendas gerencia os próprios eventos da Meta, configure o script de tracking com `data-meta-mode="external"`. Nesse modo o script registra a atividade apenas para a instância e deixa os envios à Meta com a página.
+
 ## Domínio público do checkout
 
 Abra **Admin → Projetos → Configurações → Domínios** e salve o subdomínio de pagamentos da sua empresa depois de configurar DNS e HTTPS. `pay.estruturadigital-free.example.invalid` é um exemplo reservado. Troque-o pelo endereço real da sua instalação. Autorize esse endereço em `ALLOWED_ORIGINS` se o backend estiver em outro domínio.

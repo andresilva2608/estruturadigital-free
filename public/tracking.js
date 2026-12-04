@@ -13,6 +13,7 @@
   var q = [];
   var ready = false;
   var cfg = null;
+  var siteOwnsPixel = current && current.getAttribute("data-meta-mode") === "external";
   var projectId = (current && current.getAttribute("data-project")) || "";
   var companyId = (current && current.getAttribute("data-company")) || "";
 
@@ -204,8 +205,9 @@
         content: lt.utm_content,
       },
       data: Object.assign({
+        eventId: uuid(),
         source: "tracking.js",
-        url: location.href,
+        url: location.origin + location.pathname,
         path: ctx.path,
         title: ctx.title,
         referrer: document.referrer,
@@ -218,7 +220,8 @@
         sky_click_id: store.sky_click_id,
         step: extra && extra.step ? extra.step : type,
         fbp: cookie("_fbp"),
-        fbc: cookie("_fbc"),
+        fbc: cookie("_fbc") || (lt.fbclid && /^[-\w.]{1,512}$/.test(lt.fbclid) && lt.timestamp
+          ? "fb.1." + Date.parse(lt.timestamp) + "." + lt.fbclid : undefined),
       }, extra || {}),
     };
     try {
@@ -232,17 +235,28 @@
     } catch (e) {}
   }
 
+  function pairedEvent(type, data) {
+    if (!eventOn(type)) return;
+    var eventId = uuid();
+    send(type, Object.assign({}, data, { eventId: eventId, metaDispatch: !siteOwnsPixel }));
+    var pixelId = cfg && cfg.pixels && cfg.pixels.fbPixelId;
+    if (!siteOwnsPixel && pixelId && window.fbq) {
+      window.fbq("trackSingle", pixelId, type, {}, { eventID: eventId });
+    }
+  }
+
   function loadPixels(px) {
     if (!px) return;
-    if (px.fbPixelId && !window.fbq) {
+    if (px.fbPixelId && !siteOwnsPixel && !window.fbq) {
       !function (f, b, e, v, n, t, s) {
         if (f.fbq) return; n = f.fbq = function () { n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments); };
         if (!f._fbq) f._fbq = n; n.push = n; n.loaded = !0; n.version = "2.0"; n.queue = [];
         t = b.createElement(e); t.async = !0; t.src = v; s = b.getElementsByTagName(e)[0]; s.parentNode.insertBefore(t, s);
       }(window, document, "script", "https://connect.facebook.net/en_US/fbevents.js");
+    }
+    if (px.fbPixelId && !siteOwnsPixel && window.fbq) {
       if (px.enableLdu) window.fbq("dataProcessingOptions", ["LDU"], 0, 0);
       window.fbq("init", px.fbPixelId);
-      if (eventOn("PageView")) window.fbq("track", "PageView", {}, { eventID: "pv_sales_" + Date.now() });
     }
     if (px.gaId && !window.gtag) {
       var g = document.createElement("script"); g.async = true; g.src = "https://www.googletagmanager.com/gtag/js?id=" + px.gaId;
@@ -298,8 +312,7 @@
       if (!mid && pct >= 0.5) {
         mid = true;
         if (eventOn("ViewContent")) {
-          send("ViewContent", { percent: 50, step: "scroll_50" });
-          if (window.fbq) window.fbq("track", "ViewContent");
+          pairedEvent("ViewContent", { percent: 50, step: "scroll_50" });
         }
       }
       if (!deep && pct >= 0.9) {
@@ -313,10 +326,10 @@
       if (!el) return;
       var href = (el.getAttribute && el.getAttribute("href")) || "";
       var onclick = (el.getAttribute && el.getAttribute("onclick")) || "";
-      if (/checkout|pay\./i.test(href) || /EstruturaDigitalFreeAds\.redirectToCheckout|estruturadigitalFree/.test(onclick) || (el.getAttribute && el.getAttribute("data-estruturadigital-cta"))) {
+      if (/checkout|pay\./i.test(href) || /EstruturaDigitalFreeAds\.redirectToCheckout|estruturadigitalFree/.test(onclick) || (el.hasAttribute && el.hasAttribute("data-estruturadigital-cta"))) {
+        if (/EstruturaDigitalFreeAds\.redirectToCheckout/.test(onclick)) return;
         send("ClickCTA", { href: href, step: "click_cta" });
-        send("InitiateCheckout", { href: href, step: "initiate_checkout" });
-        if (eventOn("InitiateCheckout") && window.fbq) window.fbq("track", "InitiateCheckout");
+        pairedEvent("InitiateCheckout", { href: href, step: "initiate_checkout" });
       }
     }, true);
     function bindVideos() {
@@ -369,7 +382,7 @@
   window.EstruturaDigitalFreeAds = window.EstruturaDigitalFreeAds || {};
   window.EstruturaDigitalFreeAds.redirectToCheckout = function (checkoutUrl) {
     send("ClickCTA", { href: checkoutUrl, step: "click_cta" });
-    send("InitiateCheckout", { href: checkoutUrl, step: "initiate_checkout" });
+    pairedEvent("InitiateCheckout", { href: checkoutUrl, step: "initiate_checkout" });
     window.location.href = decorateUrl(checkoutUrl);
   };
   window.EstruturaDigitalFreeAds.getTrackingData = function () {
@@ -392,7 +405,7 @@
       capture();
       decorateLinks();
       bindAuto();
-      send("PageView", { landing: true });
+      pairedEvent("PageView", { landing: true });
       ready = true;
       flush();
       setInterval(decorateLinks, 2000);
@@ -400,7 +413,7 @@
     .catch(function () {
       capture();
       bindAuto();
-      send("PageView", { landing: true });
+      pairedEvent("PageView", { landing: true });
       ready = true;
       flush();
     });

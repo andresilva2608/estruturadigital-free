@@ -1,3 +1,6 @@
+import { FieldValue } from 'firebase-admin/firestore';
+import { publicCheckoutSettings, publicProductCheckout, publicTrackingConfig } from '../../../utils/public-project-settings';
+import { metaSourceUrl } from '../../../services/meta-capi';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { Router, Request, Response, NextFunction } from 'express';
 import { authMiddleware } from '../../../middleware/auth';
@@ -254,6 +257,7 @@ router.post('/checkout/:offerId/prefill', readRateLimitMiddleware, (req, res, ne
 // nunca usa este cache: create-preference/process/claim-free releem a oferta.
 // PUT/DELETE da oferta invalidam a chave (offers/index.ts).
 router.get('/checkout/:offerId', async (req: Request, res: Response) => {
+  res.set('Cache-Control', 'private, no-store');
   try {
     const { offerId } = req.params;
     const db = getDb();
@@ -318,14 +322,14 @@ async function buildCheckoutPayload(db: any, offerId: string) {
         thumbnail: productData.thumbnail,
         // Produto grátis: acesso liberado sem pagamento (claim direto, sem Mercado Pago).
         isFree: productData?.settings?.isFree === true,
-        checkoutConfig,
+        checkoutConfig: publicProductCheckout(checkoutConfig),
       },
       project: {
         id: projectData.id,
         name: projectData.name,
         slug: projectData.slug,
         theme: projectData.theme,
-        settings: projectData.settings,
+        settings: publicCheckoutSettings(projectData.settings),
         branding: projectData.branding,
       },
       company: {
@@ -336,7 +340,7 @@ async function buildCheckoutPayload(db: any, offerId: string) {
         publicKey: mpPublicKey,
         sandbox: mpSandbox,
       },
-      tracking: trackingConfig || null,
+      tracking: publicTrackingConfig(trackingConfig),
     };
 }
 
@@ -444,6 +448,7 @@ router.post('/create-preference', async (req: Request, res: Response) => {
       status: 'pending',
       paymentProvider: 'mercadopago',
       preferenceId: preference.id,
+      tracking: { client_ip: req.ip || null, user_agent: req.get('User-Agent') || null, event_source_url: metaSourceUrl(req.get('Referer')) || null },
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -595,6 +600,12 @@ router.post('/process', async (req: Request, res: Response) => {
         customerCpf: body.customerCpf,
         amount: recurringAmount,
         currency: 'BRL',
+        tracking: {
+          ...body.tracking,
+          client_ip: req.ip || null,
+          user_agent: req.get('User-Agent') || null,
+          event_source_url: metaSourceUrl(body.tracking?.event_source_url) || null,
+        },
         period: offerData.subscriptionConfig?.period || 'monthly',
         frequency: recurrence.frequency,
         frequencyType: recurrence.frequency_type,
@@ -806,7 +817,12 @@ router.post('/process', async (req: Request, res: Response) => {
       })),
       currency: 'BRL',
       status: orderStatus,
-      tracking: body.tracking || null,
+      tracking: {
+        ...body.tracking,
+        client_ip: req.ip || null,
+        user_agent: req.get('User-Agent') || null,
+        event_source_url: metaSourceUrl(body.tracking?.event_source_url) || null,
+      },
       paymentProvider: 'mercadopago',
       paymentMethod: body.paymentMethod,
       paymentId: String(mpResult.id),
@@ -1492,6 +1508,7 @@ async function handleAuthorizedPaymentEvent(db: any, mpAccessToken: string, comp
       customerName: sub.customerName,
       customerEmail: sub.customerEmail,
       customerPhone: sub.customerPhone,
+      ...(sub.tracking && !sub.lastPaymentAt ? { tracking: sub.tracking } : {}),
       customerCpf: sub.customerCpf,
       amount,
       currency: 'BRL',
@@ -1561,6 +1578,36 @@ async function extendEnrollmentAccess(db: any, companyId: string, projectId: str
 // Helper: Grant customer access after successful payment.
 // accessExpiresAt: validade do acesso (planos/assinatura). Se omitido e o pedido tiver
 // accessDurationMonths, calcula a partir de agora. null/undefined = acesso vitalício.
+// Registra no funil a compra confirmada mesmo sem Pub/Sub. Reentregas do pagamento
+// encontram o mesmo documento e não incrementam os totais novamente.
+async function recordVerifiedPurchase(
+  db: ReturnType<typeof getDb>,
+  purchase: { companyId: string; projectId: string; productId: string; orderId: string; value: number; paidAt?: string },
+) {
+  const { companyId, projectId, productId, orderId, value, paidAt } = purchase;
+  const eventId = `purchase_${orderId}`;
+  const globalEvent = db.collection('tracking_events').doc(eventId);
+  const project = db.collection('companies').doc(companyId).collection('projects').doc(projectId);
+  const event = {
+    type: 'purchase', companyId, projectId, productId, customerId: null, lessonId: null,
+    source: 'checkout_verified', timestamp: paidAt || new Date().toISOString(),
+    data: { eventId, orderId, amount: value, source: 'checkout_verified' },
+  };
+  const first = await db.runTransaction(async transaction => {
+    if ((await transaction.get(globalEvent)).exists) return false;
+    transaction.create(globalEvent, event);
+    transaction.create(project.collection('tracking_events').doc(eventId), event);
+    transaction.set(project.collection('aggregates').doc('stats'), {
+      purchases: FieldValue.increment(1),
+      revenue: FieldValue.increment(value),
+      events: { Purchase: FieldValue.increment(1) },
+      updatedAt: new Date().toISOString(),
+    }, { merge: true });
+    return true;
+  });
+  if (first) await publishEvent(TOPICS.TRACKING, { ...event, alreadyRecorded: true, metaHandled: true });
+}
+
 export async function grantCustomerAccess(db: any, ref: any, payment: any, orderId?: string, accessExpiresAt?: string | null) {
   try {
     // Map short keys back to full keys if needed
@@ -1930,35 +1977,35 @@ export async function grantCustomerAccess(db: any, ref: any, payment: any, order
       console.warn('[grantAccess] Sale push failed (non-blocking):', pushErr);
     }
 
-    try {
-      if (project?.settings?.trackingEvents?.Purchase === false) {
-        // admin desligou Purchase
-      } else {
-      const { fireProjectCapi } = await import('../../../utils/project-capi');
-      let fbp: string | undefined;
-      let fbc: string | undefined;
-      if (orderId) {
-        const od = await db.collection('orders').doc(orderId).get();
-        const tr = od.data()?.tracking || {};
-        fbp = tr.fbp;
-        fbc = tr.fbc;
+    // Autorizações de assinatura sem um pedido confirmado não são compras.
+    if (orderId) {
+      try {
+        const { fireProjectCapi } = await import('../../../utils/project-capi');
+        const order = (await db.collection('orders').doc(orderId).get()).data();
+        if (order?.status === 'paid' && order.companyId === companyId && order.projectId === projectId) {
+          const tracking = order.tracking || {};
+          const value = Number(order.amount ?? payment.transaction_amount ?? 0);
+          await Promise.all([fireProjectCapi({
+            companyId, projectId, productId, orderId, customerId,
+            type: value > 0 ? 'purchase' : 'lead',
+            email: customerEmail,
+            phone: order.customerPhone || resolvedPhone,
+            name: order.customerName || resolvedCustomerName,
+            value,
+            eventId: value > 0 ? `purchase_${orderId}` : `lead_${orderId}`,
+            fbp: tracking.fbp,
+            fbc: tracking.fbc,
+            ip: tracking.client_ip,
+            userAgent: tracking.user_agent,
+            url: tracking.event_source_url,
+            suppressMatching: tracking.suppress_meta_matching === true,
+          }), value > 0 ? recordVerifiedPurchase(db, {
+            companyId, projectId, productId, orderId, value, paidAt: order.paidAt,
+          }) : undefined]);
+        }
+      } catch {
+        console.warn('[grantAccess] Não foi possível registrar a conversão Meta.');
       }
-      await fireProjectCapi({
-        companyId,
-        projectId,
-        type: 'purchase',
-        email: customerEmail,
-        phone: resolvedPhone,
-        productId,
-        value: Number(payment.transaction_amount || 0),
-        orderId,
-        eventId: orderId ? `purchase_${orderId}` : undefined,
-        fbp,
-        fbc,
-      });
-      }
-    } catch (capiErr) {
-      console.warn('[grantAccess] CAPI purchase skipped:', capiErr);
     }
   } catch (err) {
     console.error('[Webhook MP] Grant access error:', err);

@@ -1,3 +1,5 @@
+import { allowsCheckoutMetaMatch, checkoutMetaMatch, type CheckoutMetaMatch } from '@/lib/checkout-meta-match';
+import { generateEventId, getMetaFbc, getMetaFbp } from '@/lib/utils/meta-tracking';
 import { contrastForegroundHSL } from "@/lib/tenant-theme";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useParams, useNavigate, useSearchParams, useLocation } from "react-router-dom";
@@ -127,15 +129,19 @@ function maskPhone(value: string): string {
     .replace(/(-\d{4})\d+?$/, "$1");
 }
 
-function firePixelEvents(eventName: string, data: Record<string, unknown>, eventId?: string) {
+const registeredCheckoutPixels = new Set<string>();
+let matchedCheckoutDocument = false;
+
+function fireBrowserEvents(eventName: string, data: Record<string, unknown>, eventId: string, pixelId?: string, match?: CheckoutMetaMatch) {
   try {
-    // Facebook Pixel
-    if (window.fbq) {
-      if (eventId) {
-        window.fbq("track", eventName, data, { eventID: eventId });
-      } else {
-        window.fbq("track", eventName, data);
+    if (window.fbq && pixelId) {
+      if (match) {
+        try {
+          window.fbq("init", pixelId, match);
+          matchedCheckoutDocument = true;
+        } catch { /* The conversion still works without advanced matching. */ }
       }
+      window.fbq("trackSingle", pixelId, eventName, data, { eventID: eventId });
     }
     // Google Ads
     if (window.gtag) {
@@ -170,11 +176,16 @@ function loadPixelScripts(settings: { fbPixelId?: string; enableLdu?: boolean; g
   if (!settings) return;
 
   // Facebook Pixel
-  if (settings.fbPixelId && !window.fbq) {
-    const ldu = settings.enableLdu ? `fbq('dataProcessingOptions',['LDU'],0,0);` : '';
+  const pixelId = settings.fbPixelId;
+  if (pixelId && !window.fbq) {
     const script = document.createElement("script");
-    script.innerHTML = `!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');${ldu}fbq('init','${settings.fbPixelId}');fbq('track','PageView',{}, { eventID: 'pv_checkout_init_' + Date.now() });`;
+    script.textContent = `!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');`;
     document.head.appendChild(script);
+  }
+  if (pixelId && window.fbq && !registeredCheckoutPixels.has(pixelId)) {
+    if (settings.enableLdu) window.fbq("dataProcessingOptions", ["LDU"], 0, 0);
+    window.fbq("init", pixelId);
+    registeredCheckoutPixels.add(pixelId);
   }
 
   // Google Analytics/Ads
@@ -331,6 +342,9 @@ export default function Checkout() {
   const [showCoupon, setShowCoupon] = useState(false);
   const mpRef = useRef<any>(null);
   const initiateCheckoutFired = useRef(false);
+  const viewedOffer = useRef<string>();
+  const measuredPaymentMethods = useRef(new Set<string>());
+  const metaBuyer = useRef<{ orderId: string; pixelId: string; fields: CheckoutMetaMatch }>();
 
   // API
   const { data: checkoutData, isLoading, error: loadError } = useCheckoutData(offerId || "");
@@ -450,6 +464,7 @@ export default function Checkout() {
     termsContent?: string;
     privacyContent?: string;
     floatingWhatsappEnabled?: boolean;
+    browserMetaMatching?: boolean;
   };
   const supportSettings = (projectSettings.support || {}) as {
     whatsapp?: string;
@@ -600,8 +615,45 @@ export default function Checkout() {
   }, [email, name, phone, cpf, checkoutData]);
 
   // Load MP SDK and pixel scripts
+  function firePixelEvents(event: string, data: Record<string, unknown>, eventId = generateEventId(event)) {
+    const pixelId = projectSettings.fbPixelId;
+    const buyer = metaBuyer.current;
+    const match = event === "Purchase" && buyer?.pixelId === pixelId && buyer?.orderId === data.transaction_id
+      && checkoutSettings.browserMetaMatching === true && allowsCheckoutMetaMatch(projectSettings.enableLdu)
+      ? buyer?.fields : undefined;
+    fireBrowserEvents(event, data, eventId, pixelId, match);
+    const types = { ViewContent: "view_content", InitiateCheckout: "checkout_interaction", AddPaymentInfo: "add_payment_info" } as const;
+    const type = types[event as keyof typeof types];
+    if (type && project?.id && product?.id) {
+      void trackingApi.trackStep(type, {
+        projectId: project.id, productId: product.id, offerId, utm,
+        data: {
+          eventId, amount: data.value, payment_method: data.payment_method, step: type,
+          fbclid: skyAdsTracking.fbclid,
+          suppressMetaMatching: !allowsCheckoutMetaMatch(projectSettings.enableLdu),
+        },
+      }).catch(() => {});
+    }
+  }
+
+  function measurePaymentMethod(method: string) {
+    if (!peAddPaymentInfo || measuredPaymentMethods.current.has(method)) return;
+    measuredPaymentMethods.current.add(method);
+    firePixelEvents("AddPaymentInfo", { value: total, currency: "BRL", payment_method: method });
+  }
+
+  function navigateAfterPurchase(path: string) {
+    if (matchedCheckoutDocument) window.location.assign(path);
+    else navigate(path);
+  }
+
   useEffect(() => {
     if (!checkoutData) return;
+
+    if (matchedCheckoutDocument && viewedOffer.current !== offerId) {
+      window.location.reload();
+      return;
+    }
 
     // Load pixel scripts
     const settings = checkoutData.project?.settings as any;
@@ -621,13 +673,24 @@ export default function Checkout() {
     }
 
     // Track checkout start with Estrutura Digital Ads data
-    if (product?.id) {
+    if (product?.id && viewedOffer.current !== offerId) {
+      viewedOffer.current = offerId;
+      initiateCheckoutFired.current = false;
+      measuredPaymentMethods.current.clear();
+      metaBuyer.current = undefined;
+      if (projectEventFlags.PageView !== false && settings?.fbPixelId) {
+        const eventId = generateEventId("PageView");
+        window.fbq?.("trackSingle", settings.fbPixelId, "PageView", {}, { eventID: eventId });
+        void trackingApi.trackStep("page_view", { productId: product.id, projectId: project?.id, offerId, utm,
+          data: { eventId, step: "checkout_page_view", fbclid: skyAdsTracking.fbclid } }).catch(() => {});
+      }
       trackingApi.trackCheckoutStart(product.id, {
         sky_click_id: skyAdsTracking.sky_click_id,
         fbclid: skyAdsTracking.fbclid,
         first_touch: skyAdsTracking.first_touch,
         last_touch: skyAdsTracking.last_touch,
         step: "checkout_view",
+        metaDispatch: false,
       }, utm, { projectId: checkoutData.project?.id, offerId }).catch(() => {});
 
       // Pixel events on page load
@@ -683,14 +746,7 @@ export default function Checkout() {
     if (orderStatus?.status === "paid") {
       // Track purchase
       if (product?.id) {
-        trackingApi.trackPurchase(product.id, {
-          orderId,
-          amount: total,
-          email,
-          phone,
-          step: "purchase",
-        }, utm, { projectId: checkoutData?.project?.id }).catch(() => {});
-        if (pePurchase) {
+        if (pePurchase && orderId) {
           const allItems = [
             { id: product.id, quantity: 1, item_price: offer?.price || 0 },
             ...orderBumps.filter((b) => selectedBumps.includes(b.id)).map((b) => ({ id: b.id, quantity: 1, item_price: b.price })),
@@ -703,12 +759,12 @@ export default function Checkout() {
             content_name: product.name,
             num_items: allItems.length,
             transaction_id: orderId,
-          }, orderId || undefined);
+          }, `purchase_${orderId}`);
         }
       }
       const clarityId = (checkoutData?.project?.settings as any)?.clarityId;
       const slug = checkoutData?.project?.slug;
-      navigate(`/checkout/success?orderId=${orderId}&slug=${slug || ''}&clarityId=${clarityId || ''}`);
+      navigateAfterPurchase(`/checkout/success?orderId=${orderId}&slug=${slug || ''}&clarityId=${clarityId || ''}`);
     }
   }, [orderStatus?.status]);
 
@@ -746,6 +802,14 @@ export default function Checkout() {
     }
 
     try {
+      const pixelId = projectSettings.fbPixelId;
+      const suppressMatching = !allowsCheckoutMetaMatch(projectSettings.enableLdu);
+      const fields = pixelId && pePurchase && !isFree && !suppressMatching
+        && checkoutSettings.browserMetaMatching === true
+        ? await checkoutMetaMatch({ email, name, phone }) : undefined;
+      const rememberMetaBuyer = (paidOrderId?: string) => {
+        if (paidOrderId && pixelId && fields) metaBuyer.current = { orderId: paidOrderId, pixelId, fields };
+      };
       const commonData = {
         offerId: offerId!,
         customerName: name,
@@ -756,8 +820,10 @@ export default function Checkout() {
         tracking: {
           utm,
           ...skyAdsTracking,
-          fbp: typeof document !== "undefined" ? document.cookie.match(/(?:^|; )_fbp=([^;]*)/)?.[1] : undefined,
-          fbc: typeof document !== "undefined" ? document.cookie.match(/(?:^|; )_fbc=([^;]*)/)?.[1] : undefined,
+          fbp: getMetaFbp(),
+          fbc: getMetaFbc(skyAdsTracking.fbclid),
+          event_source_url: window.location.origin + window.location.pathname,
+          suppress_meta_matching: suppressMatching,
         },
       };
 
@@ -770,9 +836,6 @@ export default function Checkout() {
           customerCpf: cpf.replace(/\D/g, "") || undefined,
           customerPhone: phone.replace(/\D/g, "") || undefined,
         });
-        if (product?.id) {
-          trackingApi.trackPurchase(product.id, { orderId: result.orderId, amount: 0, step: "purchase" }, utm, { projectId: checkoutData?.project?.id }).catch(() => {});
-        }
         navigate(`/checkout/success?orderId=${result.orderId}`);
         return;
       }
@@ -810,12 +873,12 @@ export default function Checkout() {
           cardToken: (tokenResult as any).id,
           installments,
         });
+        rememberMetaBuyer(result.orderId);
 
         if (result.status === "paid") {
           // Track purchase
           if (product?.id) {
-            trackingApi.trackPurchase(product.id, { orderId: result.orderId, amount: total, step: "purchase" }, utm, { projectId: checkoutData?.project?.id }).catch(() => {});
-            if (pePurchase) {
+            if (pePurchase && result.orderId) {
               const allItems = [
                 { id: product.id, quantity: 1, item_price: offer?.price || 0 },
                 ...orderBumps.filter((b) => selectedBumps.includes(b.id)).map((b) => ({ id: b.id, quantity: 1, item_price: b.price })),
@@ -828,10 +891,10 @@ export default function Checkout() {
                 content_name: product.name,
                 num_items: allItems.length,
                 transaction_id: result.orderId,
-              }, result.orderId);
+              }, `purchase_${result.orderId}`);
             }
           }
-          navigate(`/checkout/success?orderId=${result.orderId}`);
+          navigateAfterPurchase(`/checkout/success?orderId=${result.orderId}`);
         } else if (result.status === "pending") {
           navigate(`/checkout/pending?orderId=${result.orderId}`);
         } else {
@@ -842,6 +905,7 @@ export default function Checkout() {
           ...commonData,
           paymentMethod: "pix",
         });
+        rememberMetaBuyer(result.orderId);
 
         setOrderId(result.orderId);
         // Even if qrCode is missing, we might have ticketUrl as fallback
@@ -860,6 +924,7 @@ export default function Checkout() {
           ...commonData,
           paymentMethod: "boleto",
         });
+        rememberMetaBuyer(result.orderId);
 
         setOrderId(result.orderId);
         if (result.boletoUrl) {
@@ -1348,7 +1413,7 @@ export default function Checkout() {
                   <button
                     onClick={() => {
                       setPaymentMethod("pix");
-                      if (peAddPaymentInfo) firePixelEvents("AddPaymentInfo", { value: total, currency: "BRL", payment_method: "pix" });
+                      measurePaymentMethod("pix");
                       trackingApi.trackStep("add_payment_info" as any, {
                         productId: product?.id,
                         projectId: checkoutData?.project?.id,
@@ -1386,7 +1451,7 @@ export default function Checkout() {
                   <button
                     onClick={() => {
                       setPaymentMethod("credit_card");
-                      if (peAddPaymentInfo) firePixelEvents("AddPaymentInfo", { value: total, currency: "BRL", payment_method: "credit_card" });
+                      measurePaymentMethod("credit_card");
                       trackingApi.trackStep("add_payment_info" as any, {
                         productId: product?.id,
                         projectId: checkoutData?.project?.id,
@@ -1424,7 +1489,7 @@ export default function Checkout() {
                   <button
                     onClick={() => {
                       setPaymentMethod("boleto");
-                      if (peAddPaymentInfo) firePixelEvents("AddPaymentInfo", { value: total, currency: "BRL", payment_method: "boleto" });
+                      measurePaymentMethod("boleto");
                       trackingApi.trackStep("add_payment_info" as any, {
                         productId: product?.id,
                         projectId: checkoutData?.project?.id,

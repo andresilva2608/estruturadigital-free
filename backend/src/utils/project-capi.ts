@@ -1,13 +1,16 @@
+import { isIP } from 'node:net';
 import { getDb } from '../config/firebase';
-import { sendMetaCAPI, hashData, mapEventToMeta } from '../services/meta-capi';
+import { metaBrowserId, metaMatchData, projectMetaSource, sendMetaCAPI, mapEventToMeta } from '../services/meta-capi';
+import { decryptSecret } from './encryption';
 
-/** Dispara CAPI direto (sem Pub/Sub). Nunca lança — não pode quebrar checkout/aula. */
 export async function fireProjectCapi(opts: {
   companyId?: string;
   projectId?: string;
   type: string;
   email?: string;
   phone?: string;
+  name?: string;
+  customerId?: string;
   ip?: string;
   userAgent?: string;
   fbp?: string;
@@ -17,32 +20,37 @@ export async function fireProjectCapi(opts: {
   value?: number;
   orderId?: string;
   eventId?: string;
+  suppressMatching?: boolean;
 }): Promise<void> {
   try {
     if (!opts.companyId || !opts.projectId) return;
-    const db = getDb();
-    const projectDoc = await db.collection('companies').doc(opts.companyId)
-      .collection('projects').doc(opts.projectId).get();
-    if (!projectDoc.exists) return;
-    const settings = projectDoc.data()?.settings || {};
-    if (!settings.fbPixelId || !settings.fbAccessToken) return;
+    const project = (await getDb().collection('companies').doc(opts.companyId)
+      .collection('projects').doc(opts.projectId).get()).data();
+    const settings = project?.settings;
+    if (!settings?.fbPixelId || !settings?.fbAccessToken) return;
+    const eventName = mapEventToMeta(opts.type);
+    if (!eventName || settings.trackingEvents?.[eventName] === false) return;
+    const checkoutEventFlags = settings.checkout?.pixelEvents;
+    if (opts.type === 'checkout_interaction' && checkoutEventFlags?.initiateCheckout === false) return;
+    if (opts.type === 'add_payment_info' && checkoutEventFlags?.addPaymentInfo === false) return;
+    if (eventName === 'Purchase' && checkoutEventFlags?.purchase === false) return;
 
-    const eventName = mapEventToMeta(opts.type) || opts.type;
-    const userData: Record<string, unknown> = {
-      client_ip_address: opts.ip,
-      client_user_agent: opts.userAgent,
+    const limited = settings.enableLdu === true || opts.suppressMatching === true;
+    const ip = typeof opts.ip === 'string' ? opts.ip.split(',')[0].trim() : '';
+    const userData = {
+      ...(limited ? {} : metaMatchData(opts)),
+      client_ip_address: isIP(ip) ? ip : undefined,
+      client_user_agent: typeof opts.userAgent === 'string' ? opts.userAgent : undefined,
+      fbp: metaBrowserId(opts.fbp),
+      fbc: metaBrowserId(opts.fbc),
     };
-    if (opts.email) userData.em = hashData(opts.email);
-    if (opts.phone) userData.ph = hashData(String(opts.phone).replace(/\D/g, ''));
-    if (opts.fbp) userData.fbp = opts.fbp;
-    if (opts.fbc) userData.fbc = opts.fbc;
-
-    await sendMetaCAPI(settings.fbPixelId, settings.fbAccessToken, [{
+    await sendMetaCAPI(settings.fbPixelId, decryptSecret(settings.fbAccessToken), [{
       event_name: eventName,
       event_time: Math.floor(Date.now() / 1000),
       event_id: opts.eventId || `${opts.type}_${opts.orderId || Date.now()}`,
       action_source: 'website',
-      event_source_url: opts.url || `https://${projectDoc.data()?.payDomain || projectDoc.data()?.domain || 'localhost'}`,
+      event_source_url: projectMetaSource(project || {}, opts.url),
+      ...(limited ? { data_processing_options: ['LDU'], data_processing_options_country: 0, data_processing_options_state: 0 } : {}),
       user_data: userData,
       custom_data: {
         currency: 'BRL',
@@ -52,7 +60,7 @@ export async function fireProjectCapi(opts: {
         content_type: opts.productId ? 'product' : undefined,
       },
     }]);
-  } catch (e) {
-    console.warn('[CAPI] skipped:', e);
+  } catch {
+    console.warn('Não foi possível enviar o evento de conversão.');
   }
 }

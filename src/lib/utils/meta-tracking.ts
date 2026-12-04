@@ -10,15 +10,20 @@ export function getMetaFbp(): string | undefined {
   return match ? match[2] : undefined;
 }
 
-/** Read fbclid from current URL */
-export function getMetaFbc(): string | undefined {
-  const params = new URLSearchParams(window.location.search);
-  return params.get("fbclid") || undefined;
+/** Use the existing click ID, or form one from a real fbclid. */
+let recordedClick: { click: string; fbc: string } | undefined;
+export function getMetaFbc(knownClick?: string | null): string | undefined {
+  const cookie = document.cookie.match(/(?:^|; )_fbc=([^;]+)/)?.[1];
+  const click = new URLSearchParams(window.location.search).get('fbclid') || knownClick;
+  if (cookie && /^fb\.\d+\.\d{10,16}\.[\w.-]{1,512}$/.test(cookie) && (!click || cookie.endsWith('.' + click))) return cookie;
+  if (!click || !/^[\w.-]{1,512}$/.test(click)) return;
+  if (recordedClick?.click !== click) recordedClick = { click, fbc: `fb.1.${Date.now()}.${click}` };
+  return recordedClick.fbc;
 }
 
-/** Generate a deterministic event ID for deduplication */
+/** Both Pixel and the server use the same ID for a given event. */
 export function generateEventId(type: string): string {
-  return `${type}_${window.location.pathname}_${Date.now()}`;
+  return type + '_' + (window.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2));
 }
 
 /** Build tracking data payload enriched with Meta params */
@@ -29,7 +34,7 @@ export function buildTrackingData(
     ...baseData,
     fbp: getMetaFbp(),
     fbc: getMetaFbc(),
-    url: window.location.href,
+    url: window.location.origin + window.location.pathname,
     referrer: document.referrer,
   };
 }

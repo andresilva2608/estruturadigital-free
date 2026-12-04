@@ -265,6 +265,7 @@ export default function ProjectConfig() {
 
       // Load settings (layout, vitrine, webhooks, n8n, etc.)
       const s = (project as any).settings;
+      setBrowserMetaMatching(s?.checkout?.browserMetaMatching === true);
       if (s) {
         if (s.vitrineStyle) setVitrineStyle(s.vitrineStyle);
         if (s.cardSize) setCardSize(s.cardSize);
@@ -281,7 +282,7 @@ export default function ProjectConfig() {
         if (s.invoiceWebhook) setInvoiceWebhook(s.invoiceWebhook);
         if (s.loginBgUrl) { setLoginBgUrl(s.loginBgUrl); setLoginBgPreview(s.loginBgUrl); }
         if (s.fbPixelId) setFbPixelId(s.fbPixelId);
-        if (s.fbAccessToken) setFbAccessToken(s.fbAccessToken as string);
+        setFbAccessToken(typeof s.fbAccessToken === "string" ? s.fbAccessToken : "");
         if (typeof s.enableLdu === 'boolean') setEnableLdu(s.enableLdu);
         if (s.gaId) setGaId(s.gaId);
         if (s.gtmId) setGtmId(s.gtmId as string);
@@ -367,6 +368,7 @@ export default function ProjectConfig() {
   const [fbPixelId, setFbPixelId] = useState("");
   const [fbAccessToken, setFbAccessToken] = useState("");
   const [enableLdu, setEnableLdu] = useState(false);
+  const [browserMetaMatching, setBrowserMetaMatching] = useState(false);
   const [gaId, setGaId] = useState("");
   const [gtmId, setGtmId] = useState("");
   const [hotjarId, setHotjarId] = useState("");
@@ -695,6 +697,7 @@ export default function ProjectConfig() {
             privacyContent: checkoutPrivacyContent || undefined,
             floatingWhatsappEnabled: checkoutFloatingWhatsappEnabled,
             pixelEvents,
+            browserMetaMatching,
           },
         },
       },
@@ -2542,6 +2545,16 @@ async function handle(req) {
                     checked={pixelEvents.purchase}
                     onCheckedChange={(v) => setPixelEvents(p => ({ ...p, purchase: v }))}
                   />
+                </div>
+                <div className="flex items-start justify-between gap-4 rounded-lg border border-border p-4">
+                  <div>
+                    <Label htmlFor="browser-meta-matching">Correspondência avançada no Pixel</Label>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Usa e-mail, telefone e nome com hash no evento de compra confirmada do navegador. Respeita o uso limitado de dados e as preferências de privacidade do navegador.
+                    </p>
+                  </div>
+                  <Switch id="browser-meta-matching" checked={browserMetaMatching}
+                    onCheckedChange={setBrowserMetaMatching} />
                 </div>
               </CardContent>
             </Card>

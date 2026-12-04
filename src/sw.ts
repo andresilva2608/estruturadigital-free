@@ -2,7 +2,7 @@
 import { clientsClaim } from 'workbox-core';
 import { precacheAndRoute, cleanupOutdatedCaches, createHandlerBoundToURL } from 'workbox-precaching';
 import { registerRoute, NavigationRoute } from 'workbox-routing';
-import { StaleWhileRevalidate, CacheFirst, NetworkFirst } from 'workbox-strategies';
+import { StaleWhileRevalidate, CacheFirst, NetworkFirst, NetworkOnly } from 'workbox-strategies';
 import { ExpirationPlugin } from 'workbox-expiration';
 
 declare const self: ServiceWorkerGlobalScope;
@@ -37,7 +37,19 @@ registerRoute(
   })
 );
 
-// Never cache API calls
+// Old responses may contain private project settings. Discard those entries when updating the PWA.
+const projectConfigPath = /^\/api\/v1\/(?:payments\/checkout|student\/project-config|projects)(?:\/|$)/;
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    if (!(await caches.has('api-cache'))) return;
+    const cache = await caches.open('api-cache');
+    await Promise.all((await cache.keys()).filter(key => projectConfigPath.test(new URL(key.url).pathname))
+      .map(key => cache.delete(key)));
+  })());
+});
+registerRoute(({ url }) => projectConfigPath.test(url.pathname), new NetworkOnly({ fetchOptions: { cache: 'no-store' } }));
+
+// Other API reads keep their existing network-first strategy.
 registerRoute(
   ({ url }) => url.pathname.startsWith('/api/'),
   new NetworkFirst({ cacheName: 'api-cache' })

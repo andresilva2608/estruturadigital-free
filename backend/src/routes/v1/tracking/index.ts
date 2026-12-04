@@ -1,3 +1,8 @@
+import { randomUUID } from 'node:crypto';
+import { isIP } from 'node:net';
+import { getOrSet, cacheKey } from '../../../utils/ttl-cache';
+import { decryptSecret } from '../../../utils/encryption';
+import { metaSourceUrl, projectMetaSource, sendMetaCAPI } from '../../../services/meta-capi';
 import { Router, Request, Response } from 'express';
 import { authMiddleware, optionalAuth } from '../../../middleware/auth';
 import { tenantMiddleware, validateTenantAccess } from '../../../middleware/tenant';
@@ -17,55 +22,63 @@ router.post('/events', optionalAuth(), async (req: Request, res: Response) => {
 
     if (!type) return res.status(400).json({ error: 'type is required' });
 
-    const ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
-    const userAgent = req.headers['user-agent'];
-    const referer = (data && data.referrer) || req.headers['referer'];
-    let companyId = req.companyId || req.body.companyId;
-    let projectId = req.projectId || req.body.projectId;
+    // Browser analytics cannot confirm payments or create a server-side purchase.
+    if (/^purchase$/i.test(type)) return res.json({ success: true });
+    const ip = req.ip || req.socket.remoteAddress;
+    const userAgent = req.get('User-Agent');
+    const referer = (data && data.referrer) || req.get('Referer');
     const offerId = req.body.offerId || data?.offerId;
-    const timestamp = new Date().toISOString();
+    let projectId = req.body.projectId || req.projectId;
+    let companyId = req.body.companyId || (projectId === req.projectId ? req.companyId : undefined);
+    let catalogProductId: string | undefined;
+    const db = getDb();
+    if (typeof offerId === 'string' && /^[\w-]{1,150}$/.test(offerId)) {
+      const pointer = await getOrSet(cacheKey('trackingOffer', offerId), 60_000, async () =>
+        (await db.collection('offer_index').doc(offerId).get()).data() ?? null);
+      if (pointer) {
+        projectId = pointer.projectId;
+        companyId = pointer.companyId;
+        catalogProductId = pointer.productId;
+      }
+    }
+    const sameTenant = req.companyId === companyId && req.projectId === projectId;
+    const resolvedProductId = catalogProductId || productId || data?.productId;
+    if (companyId && projectId) {
+      if (![companyId, projectId].every(id => typeof id === 'string' && /^[\w-]{1,150}$/.test(id))) {
+        return res.status(400).json({ error: 'Projeto inválido.' });
+      }
+      const exists = await getOrSet(cacheKey('trackingProject', companyId, projectId), 60_000, async () =>
+        (await db.collection('companies').doc(companyId).collection('projects').doc(projectId).get()).exists);
+      if (!exists) return res.status(404).json({ error: 'Projeto não encontrado.' });
+    }
     const attribution = inferAttribution({
-      utm,
-      fbclid: data?.fbclid,
-      gclid: data?.gclid,
-      ttclid: data?.ttclid,
+      utm, fbclid: data?.fbclid, gclid: data?.gclid, ttclid: data?.ttclid,
       referrer: typeof referer === 'string' ? referer : undefined,
     });
-
-    const pageUrl = (typeof data?.url === 'string' && data.url)
-      || (typeof data?.href === 'string' && data.href)
-      || (typeof referer === 'string' ? referer : null);
+    const pageUrl = metaSourceUrl(data?.url) || metaSourceUrl(data?.href) || metaSourceUrl(referer) || null;
+    const safeData = { ...data, url: pageUrl } as Record<string, unknown>;
+    for (const key of ['email', 'phone', 'name', 'cpf', 'customerEmail', 'customerPhone']) delete safeData[key];
+    if (safeData.href) safeData.href = metaSourceUrl(safeData.href) || null;
+    if (safeData.referrer) safeData.referrer = metaSourceUrl(safeData.referrer) || null;
     const eventDoc: Record<string, unknown> = {
       type,
       companyId: companyId || null,
       projectId: projectId || null,
-      customerId: req.user?.customerId || null,
-      productId: productId || data?.productId || null,
+      customerId: sameTenant ? req.user?.customerId || null : null,
+      productId: resolvedProductId || null,
       offerId: offerId || null,
       lessonId: lessonId || null,
       url: pageUrl,
       pageTitle: data?.title || null,
       source: data?.source || null,
-      data: { ...(data || {}), url: pageUrl },
+      data: safeData,
       utm: utm || null,
       attribution: Object.fromEntries(Object.entries(attribution).filter(([, value]) => value !== undefined)),
       ip: ip || null,
       userAgent: userAgent || null,
-      timestamp,
+      timestamp: new Date().toISOString(),
     };
 
-    const db = getDb();
-    if ((!projectId || !companyId) && offerId) {
-      try {
-        const idx = await db.collection('offer_index').doc(String(offerId)).get();
-        if (idx.exists) {
-          const p = idx.data() || {};
-          projectId = projectId || p.projectId;
-          companyId = companyId || p.companyId;
-          eventDoc.productId = eventDoc.productId || p.productId || null;
-        }
-      } catch { /* ignore */ }
-    }
     if (projectId) {
       eventDoc.companyId = companyId || null;
       eventDoc.projectId = projectId;
@@ -91,11 +104,6 @@ router.post('/events', optionalAuth(), async (req: Request, res: Response) => {
         } else if (t === 'checkout_start' || t === 'InitiateCheckout') {
           inc.checkoutStarts = FieldValue.increment(1);
           inc['events.InitiateCheckout'] = FieldValue.increment(1);
-        } else if (t === 'purchase' || t === 'Purchase') {
-          inc.purchases = FieldValue.increment(1);
-          inc['events.Purchase'] = FieldValue.increment(1);
-          const amt = typeof data?.amount === 'number' ? data.amount : 0;
-          if (amt) inc.revenue = FieldValue.increment(amt);
         } else if (t === 'lead' || t === 'Lead') {
           inc['events.Lead'] = FieldValue.increment(1);
         } else if (t === 'ViewContent') {
@@ -109,27 +117,25 @@ router.post('/events', optionalAuth(), async (req: Request, res: Response) => {
       }
     }
 
-    await publishEvent(TOPICS.TRACKING, eventDoc);
-
-    const capiTypes = ['page_view', 'PageView', 'view_content', 'ViewContent', 'checkout_start', 'InitiateCheckout', 'purchase', 'Purchase', 'lead', 'Lead'];
-    if (capiTypes.includes(type) && companyId && projectId) {
-      fireProjectCapi({
-        companyId,
-        projectId,
-        type,
-        email: data?.email,
-        phone: data?.phone,
-        ip: Array.isArray(ip) ? ip[0] : ip,
-        userAgent: typeof userAgent === 'string' ? userAgent : undefined,
-        fbp: data?.fbp,
-        fbc: data?.fbc,
-        url: data?.url || (typeof referer === 'string' ? referer : undefined),
-        productId,
-        value: typeof data?.amount === 'number' ? data.amount : undefined,
-        orderId: data?.orderId,
-        eventId: data?.eventId,
-      }).catch(() => {});
-    }
+    const directTypes = ['page_view', 'PageView', 'view_content', 'ViewContent', 'checkout_start', 'InitiateCheckout',
+      'checkout_interaction', 'lead', 'Lead', 'AddPaymentInfo', 'add_payment_info', 'AddToCart', 'add_to_cart'];
+    const direct = directTypes.includes(type);
+    const sendDirect = direct && companyId && projectId && data?.source !== 'admin_test' && data?.metaDispatch !== false;
+    const delivery = sendDirect ? fireProjectCapi({
+      companyId, projectId, type, productId: resolvedProductId,
+      ip, userAgent, fbp: data?.fbp, fbc: data?.fbc, url: pageUrl || undefined,
+      customerId: sameTenant ? req.user?.customerId : undefined,
+      value: typeof data?.amount === 'number' ? data.amount : undefined,
+      eventId: typeof data?.eventId === 'string' && data.eventId.length <= 160 ? data.eventId : undefined,
+      suppressMatching: data?.suppressMetaMatching === true,
+    }) : undefined;
+    await Promise.all([
+      publishEvent(TOPICS.TRACKING, {
+        ...eventDoc, alreadyRecorded: Boolean(projectId),
+        metaHandled: direct || data?.source === 'admin_test' || ['ClickCTA', 'ScrollComplete'].includes(type),
+      }),
+      delivery,
+    ]);
 
     res.json({ success: true, attribution });
   } catch (error) {
@@ -272,6 +278,38 @@ function checkOnPage(html: string, id: string) {
   return html.includes(id);
 }
 
+// Testa apenas o Pixel salvo no projeto do administrador.
+router.post('/meta-test', authMiddleware(['admin', 'superadmin']), tenantMiddleware(false), validateTenantAccess(), async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const { projectId, testEventCode } = req.body;
+  if (typeof projectId !== 'string' || !/^[\w-]{1,150}$/.test(projectId)
+    || typeof testEventCode !== 'string' || !/^TEST[A-Z0-9]{1,32}$/.test(testEventCode)) {
+    return res.status(400).json({ error: 'Informe o projeto e o código da aba Testar eventos da Meta.' });
+  }
+  try {
+    const project = (await getDb().collection('companies').doc(req.companyId!).collection('projects').doc(projectId).get()).data();
+    if (!project) return res.sendStatus(404);
+    const settings = project.settings || {};
+    if (!/^\d+$/.test(settings.fbPixelId || '') || !settings.fbAccessToken) {
+      return res.status(400).json({ error: 'Salve o Pixel e o token antes do teste.' });
+    }
+    const ip = req.ip || '';
+    const eventId = randomUUID();
+    const result = await sendMetaCAPI(settings.fbPixelId, decryptSecret(settings.fbAccessToken), [{
+      event_name: 'EstruturaDigitalFreeConnectionTest', event_time: Math.floor(Date.now() / 1000), event_id: eventId,
+      action_source: 'website', event_source_url: projectMetaSource(project),
+      user_data: { client_user_agent: req.get('User-Agent'), client_ip_address: isIP(ip) ? ip : undefined },
+      ...(settings.enableLdu ? { data_processing_options: ['LDU'], data_processing_options_country: 0, data_processing_options_state: 0 } : {}),
+    }], testEventCode);
+    if (!result?.success || result.data?.events_received !== 1) {
+      return res.status(502).json({ error: 'A Meta não confirmou o teste. Confira o código, o Pixel e as permissões do token.' });
+    }
+    return res.json({ received: 1, eventId });
+  } catch {
+    return res.status(503).json({ error: 'Não foi possível concluir o teste agora.' });
+  }
+});
+
 // GET /api/v1/tracking/verify — confirma script/pixels no site de vendas
 router.get('/verify', authMiddleware(['admin', 'superadmin']), tenantMiddleware(false), validateTenantAccess(), async (req: Request, res: Response) => {
   try {
@@ -357,7 +395,7 @@ router.get('/verify', authMiddleware(['admin', 'superadmin']), tenantMiddleware(
         id: 'capi',
         label: 'API de Conversões (token)',
         ok: token.length > 20,
-        detail: token.length > 20 ? 'Token salvo no projeto (CAPI ativo no servidor)' : 'Falta o Access Token da API de Conversões',
+        detail: token.length > 20 ? 'Token cadastrado. Use o teste de conexão para confirmar o recebimento.' : 'Falta o Access Token da API de Conversões',
       },
       {
         id: 'clarity',
