@@ -1,8 +1,17 @@
 # Estrutura Digital Free
 
-Área de membros, checkout com Mercado Pago, rastreamento e painel Meta Ads. O painel geral acompanha vendas, receita e clientes. O painel de anúncios mostra desempenho por conta e período. Em **Anúncios → Campanhas**, consulte o funil de conversão atribuído pela Meta e filtre pelo nome da campanha.
+Área de membros, checkout com Mercado Pago ou Stripe, rastreamento e painel Meta Ads. O painel geral acompanha vendas, receita e clientes. O painel de anúncios mostra desempenho por conta e período. Em **Anúncios → Campanhas**, consulte o funil de conversão atribuído pela Meta e filtre pelo nome da campanha.
 
 [Veja as telas da Estrutura Digital Free](docs/GUIA-VISUAL.md).
+
+## Receber pagamentos
+
+A instalação começa sem contas conectadas. Cada pessoa usa seu próprio projeto Firebase e cadastra suas chaves em **Admin → Integrações**. Escolha o provedor em **Produtos → Checkout → Pagamento**.
+
+- [Mercado Pago](docs/INTEGRACOES.md#checkout-do-mercado-pago) oferece Pix, boleto e cartão.
+- [Stripe](docs/INTEGRACOES.md#checkout-da-stripe) oferece cartão em reais, com pagamento único ou assinatura. O formulário da Stripe abre dentro do checkout.
+
+Para compartilhar o projeto, use os arquivos versionados. Mantenha arquivos de ambiente, bancos exportados, chaves e credenciais fora do Git.
 
 ## Instalar com um agente
 
@@ -26,4 +35,4 @@ Em terminais separados, rode `npm run emulators` e `npm run dev:api`. Quando a A
 
 O setup gera chaves locais e preserva configurações existentes. Para guardar dados entre sessões, inicie o emulador com `npm run emulators -- --export-on-exit=.firebase-data`. Nas sessões seguintes, acrescente `--import=.firebase-data`.
 
-O [AGENTS.md](AGENTS.md) contém a sequência para o agente. O [guia de integrações](docs/INTEGRACOES.md) cobre hospedagem, Mercado Pago, rastreamento, Meta Ads, Resend e Brevo.
+O [AGENTS.md](AGENTS.md) contém a sequência para o agente. O [guia de integrações](docs/INTEGRACOES.md) cobre hospedagem, Mercado Pago, Stripe, rastreamento, Meta Ads, Resend e Brevo.

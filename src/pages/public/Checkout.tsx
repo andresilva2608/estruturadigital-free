@@ -6,7 +6,8 @@ import { contrastForegroundHSL } from "@/lib/tenant-theme";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useParams, useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import { useCheckoutData, useProcessPayment, useClaimFree, useOrderStatus } from "@/hooks/usePayments";
-import { paymentsApi } from "@/lib/api/payments";
+import { StripePayment } from "./StripePayment";
+import { paymentsApi, type StripeSession } from "@/lib/api/payments";
 import { useAuth } from "@/contexts/AuthContext";
 import trackingApi from "@/lib/api/tracking";
 import {
@@ -317,7 +318,7 @@ export default function Checkout() {
   const [phone, setPhone] = useState("");
 
   // Payment state
-  const [paymentMethod, setPaymentMethod] = useState<"credit_card" | "pix" | "boleto" | null>(null);
+  const [selectedMethod, setPaymentMethod] = useState<"credit_card" | "pix" | "boleto" | null>(null);
   const [cardNumber, setCardNumber] = useState("");
   const [cardExpiry, setCardExpiry] = useState("");
   const [cardCvv, setCardCvv] = useState("");
@@ -346,6 +347,8 @@ export default function Checkout() {
 
   // API
   const { data: checkoutData, isLoading, error: loadError } = useCheckoutData(offerId || "");
+  const stripe = checkoutData?.payment?.gateway === "stripe";
+  const paymentMethod = stripe ? "credit_card" : selectedMethod;
   const eligibleCheckoutOrigin = checkoutData?.project.checkoutOrigins?.includes(window.location.origin) === true;
   const processPayment = useProcessPayment();
   const claimFree = useClaimFree();
@@ -458,9 +461,18 @@ export default function Checkout() {
     return () => clearTimeout(timer);
   }, [email, name, phone, cpf, paymentMethod, saveLead]);
 
-  // PIX polling
+  const [stripeSession, setStripeSession] = useState<StripeSession>();
+  const [confirming, setConfirming] = useState(false);
+  const stripeAttempt = useRef<{ buyer: string; id: string }>();
+  const onStripeComplete = useCallback(() => setConfirming(true), []);
+  useEffect(() => {
+    if (!confirming || !orderId) return;
+    const timer = window.setTimeout(() => navigateAfterPurchase("/checkout/pending?orderId=" + orderId), 60000);
+    return () => window.clearTimeout(timer);
+  }, [confirming, orderId]);
+
   const { data: orderStatus } = useOrderStatus(orderId || "", {
-    enabled: !!orderId && !!pixData,
+    enabled: !!orderId && (!!pixData || confirming),
     refetchInterval: 5000,
   });
 
@@ -777,6 +789,7 @@ export default function Checkout() {
       }
     }
 
+    if (checkoutData.payment?.gateway === "stripe") return;
     // Load MP SDK
     if (checkoutData.payment?.publicKey && !window.MercadoPago) {
       const script = document.createElement("script");
@@ -802,9 +815,19 @@ export default function Checkout() {
     }
   }, [checkoutData]);
 
-  // PIX polling - redirect on success
+  const stripeTrial = stripe && isAutoRenewSubscription && Number(offer?.trialDays) > 0;
+  // A compra só é confirmada após a verificação pelo servidor.
   useEffect(() => {
+    if (confirming && ["failed", "cancelled"].includes(orderStatus?.status || "")) {
+      setStripeSession(undefined);
+      setConfirming(false);
+      setOrderId(null);
+      stripeAttempt.current = undefined;
+      setError("Pagamento não concluído. Confira seus dados e tente novamente.");
+      return;
+    }
     if (orderStatus?.status === "paid") {
+      if (stripeTrial) return navigateAfterPurchase("/checkout/success?orderId=" + orderId);
       if (orderId && !pePurchase) reportPurchaseObservation(orderId, { status: "skipped", fields: [], reason: "purchase_disabled" });
       // Track purchase
       if (product?.id) {
@@ -903,6 +926,19 @@ export default function Checkout() {
           customerPhone: phone.replace(/\D/g, "") || undefined,
         });
         navigate(`/checkout/success?orderId=${result.orderId}`);
+        return;
+      }
+
+      if (stripe) {
+        measurePaymentMethod("credit_card");
+        const buyer = JSON.stringify([offerId, name, email, cpf, phone, total]);
+        if (stripeAttempt.current?.buyer !== buyer) {
+          stripeAttempt.current = { buyer, id: crypto.randomUUID() };
+        }
+        const session = await paymentsApi.startStripe({ ...commonData, attemptId: stripeAttempt.current.id });
+        rememberMetaBuyer(session.orderId);
+        setOrderId(session.orderId);
+        setStripeSession(session);
         return;
       }
 
@@ -1062,6 +1098,20 @@ export default function Checkout() {
   }
 
   // ============================================================
+  if (stripeSession) {
+    if (confirming) return <main className="min-h-screen grid place-items-center p-8">
+      <div role="status" className="text-center space-y-4">
+        <Loader2 className="mx-auto size-8 animate-spin text-primary" />
+        <h1 className="text-xl font-semibold">Confirmando seu pagamento</h1>
+        <p className="text-muted-foreground">Aguarde a confirmação da Stripe. Não repita a compra.</p>
+      </div>
+    </main>;
+    return <StripePayment session={stripeSession} onComplete={onStripeComplete} onBack={() => {
+      setStripeSession(undefined);
+      setOrderId(null);
+    }} />;
+  }
+
   // PIX QR Code View
   // ============================================================
 
@@ -1480,7 +1530,14 @@ export default function Checkout() {
             )}
 
             {/* Payment method selection */}
-            {!isFree && (<>
+            {!isFree && stripe && (
+              <div className="rounded-lg border bg-card p-4 space-y-2">
+                <p className="flex items-center gap-2 font-medium"><CreditCard className="size-5" />Cartão via Stripe</p>
+                <p className="text-sm text-muted-foreground">Você preencherá os dados do cartão na próxima etapa.</p>
+                {stripeTrial && <p className="text-sm">Teste grátis por {offer.trialDays} dias. Depois, R$ {formatCurrency(total)}{recurringSuffix}.</p>}
+              </div>
+            )}
+            {!isFree && !stripe && (<>
             <div>
               <h3 className="text-sm font-medium text-foreground mb-3">Forma de pagamento</h3>
               <div className={`grid gap-3 ${enableBoleto ? "grid-cols-3" : "grid-cols-2"}`}>
@@ -1854,7 +1911,7 @@ export default function Checkout() {
                   <Gift className="h-5 w-5" />
                   Quero meu acesso grátis
                 </span>
-              ) : (
+              ) : stripe ? "Continuar para o cartão" : (
                 <>
                   {config.buttonText || "PAGAR"} R$ {formatCurrency(total)}
                 </>

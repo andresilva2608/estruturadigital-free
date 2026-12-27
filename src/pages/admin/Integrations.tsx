@@ -7,7 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
-import { useMercadoPagoConfig, useSaveMercadoPagoConfig, useTestMercadoPagoConfig } from '@/hooks/usePayments';
+import { useDisconnectMercadoPago, useDisconnectStripe, useStripeConfig, useSaveStripeConfig, useMercadoPagoConfig, useSaveMercadoPagoConfig, useTestMercadoPagoConfig } from '@/hooks/usePayments';
 import api from '@/lib/api/client';
 
 type Provider = 'resend' | 'brevo';
@@ -23,6 +23,7 @@ function errorMessage(error: unknown) {
 function PaymentConnection() {
   const config = useMercadoPagoConfig();
   const save = useSaveMercadoPagoConfig();
+  const disconnect = useDisconnectMercadoPago();
   const test = useTestMercadoPagoConfig();
   const [key, setKey] = useState('');
   const [publicKey, setPublicKey] = useState<string>();
@@ -56,7 +57,61 @@ function PaymentConnection() {
         <label className="flex items-center gap-2 text-sm"><Switch checked={sandboxValue} onCheckedChange={setSandbox} />Ambiente de teste</label>
         {config.data?.webhookUrl && <div className="space-y-2"><Label htmlFor="mp-webhook">URL de notificações</Label><Input id="mp-webhook" readOnly value={config.data.webhookUrl} onFocus={e => e.currentTarget.select()} /><p className="text-sm text-muted-foreground">{config.data.webhookSigningConfigured ? 'Chave de assinatura configurada.' : 'Configure MP_WEBHOOK_SIGNING_SECRET no servidor.'}</p></div>}
         {config.isError && <p role="alert" className="text-sm text-destructive">Não foi possível carregar a integração.</p>}
-        <div><Button disabled={config.isPending || save.isPending || test.isPending || (!key.trim() && (publicKey !== undefined || sandbox !== undefined))}>{key.trim() ? 'Testar e salvar' : 'Testar conexão'}</Button></div>
+        <div className="flex flex-wrap gap-2"><Button disabled={config.isPending || save.isPending || test.isPending || (!key.trim() && (publicKey !== undefined || sandbox !== undefined))}>{key.trim() ? 'Testar e salvar' : 'Testar conexão'}</Button>
+          {config.data?.accessTokenSet && <Button type="button" variant="outline" disabled={disconnect.isPending || save.isPending || test.isPending}
+            onClick={() => {
+              if (window.confirm('Desconectar a conta geral do Mercado Pago? As credenciais próprias dos produtos serão mantidas.')) {
+                disconnect.mutate(undefined, { onSuccess: () => { setKey(''); setPublicKey(undefined); setSandbox(undefined); } });
+              }
+            }}>Desconectar</Button>}
+        </div>
+      </form>
+    </CardContent>
+  </Card>;
+}
+
+function StripeConnection() {
+  const config = useStripeConfig();
+  const save = useSaveStripeConfig();
+  const disconnect = useDisconnectStripe();
+  const busy = save.isPending || disconnect.isPending || config.isPending;
+  const connected = config.data?.configured;
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const value = (field: string) => String(data.get(field) || '').trim();
+    save.mutate({ publicKey: value('publicKey'), secretKey: value('secretKey'), webhookSecret: value('webhookSecret') },
+      { onSuccess: () => form.reset() });
+  }
+
+  return <Card>
+    <CardHeader><CardTitle className="flex items-center gap-2"><CreditCard className="size-5 text-primary" />Stripe</CardTitle></CardHeader>
+    <CardContent>
+      <form onSubmit={submit} className="grid gap-4">
+        <p className="text-sm text-muted-foreground">{connected
+          ? 'Chaves salvas em modo de ' + (config.data.sandbox ? 'teste.' : 'produção.')
+          : 'Conecte sua conta para receber pagamentos por cartão e assinaturas. Comece com as chaves de teste.'}</p>
+        {config.data && <div className="space-y-2">
+          <Label htmlFor="stripe-url">URL de notificações</Label>
+          <Input id="stripe-url" readOnly value={config.data.webhookUrl} onFocus={e => e.currentTarget.select()} />
+          <p className="text-sm text-muted-foreground">Cadastre esta URL na Stripe. Selecione checkout.session.completed, checkout.session.expired e invoice.paid.</p>
+        </div>}
+        <div className="grid gap-4 lg:grid-cols-3">
+          <div className="space-y-2"><Label htmlFor="stripe-pk">Chave publicável</Label><Input required autoComplete="off" id="stripe-pk" name="publicKey" placeholder="pk_test_…" /></div>
+          <div className="space-y-2"><Label htmlFor="stripe-sk">Chave secreta</Label><Input required autoComplete="new-password" type="password" id="stripe-sk" name="secretKey" placeholder="sk_test_…" /></div>
+          <div className="space-y-2"><Label htmlFor="stripe-signature">Segredo de assinatura do webhook</Label><Input required autoComplete="new-password" type="password" id="stripe-signature" name="webhookSecret" placeholder="whsec_…" /></div>
+        </div>
+        {config.isError && <p role="alert">Não foi possível carregar a configuração da Stripe.</p>}
+        <div className="flex flex-wrap gap-2">
+          <Button disabled={busy || config.isError}>Validar chave secreta e salvar</Button>
+          {connected && <Button type="button" variant="outline" disabled={busy} onClick={event => {
+            const form = event.currentTarget.form;
+            if (window.confirm('Remover as chaves da Stripe? Os pagamentos e as confirmações serão interrompidos. Assinaturas existentes continuarão na Stripe.')) {
+              disconnect.mutate(undefined, { onSuccess: () => form?.reset() });
+            }
+          }}>Desconectar</Button>}
+        </div>
       </form>
     </CardContent>
   </Card>;
@@ -111,6 +166,7 @@ export default function Integrations() {
   return <div className="p-page page-stack space-y-6">
     <header className="page-heading"><h1 className="page-title font-display text-2xl font-bold sm:text-3xl">Integrações</h1></header>
     <PaymentConnection />
+    <StripeConnection />
     <section className="space-y-4" aria-labelledby="transacional">
       <div><h2 id="transacional" className="font-display text-xl font-semibold">E-mail transacional</h2><p className="text-sm text-muted-foreground">Escolha qual provedor envia os links de acesso e de recuperação de senha.</p></div>
       {email.isPending && <p role="status">Carregando conexões de e-mail…</p>}

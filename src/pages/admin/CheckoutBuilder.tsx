@@ -505,14 +505,14 @@ export default function CheckoutBuilder() {
 
     saveCheckoutMutation.mutate({
       checkoutSettings,
-      paymentSettings: safePaymentSettings,
+      paymentSettings: { ...safePaymentSettings, mercadoPagoPublicKey: "" },
       orderBumps: [],
       testimonials,
       banners,
     });
 
     try {
-      if (mercadoPagoAccessToken) {
+      if (paymentSettings.gateway !== "stripe" && mercadoPagoAccessToken) {
         await saveProductPaymentConfig.mutateAsync({
           accessToken: mercadoPagoAccessToken,
           publicKey: paymentSettings.mercadoPagoPublicKey,
@@ -521,12 +521,6 @@ export default function CheckoutBuilder() {
         setPaymentSettings((prev) => ({ ...prev, mercadoPagoAccessToken: "" }));
       }
 
-      if (stripeSecretKey) {
-        await api.post("/payments/stripe-config", {
-          secretKey: stripeSecretKey,
-        });
-        setPaymentSettings((prev) => ({ ...prev, stripeSecretKey: "" }));
-      }
     } catch {
       toast({
         title: "Aviso",
@@ -823,6 +817,12 @@ export default function CheckoutBuilder() {
           </div>
         )}
 
+        {paymentSettings.gateway === "stripe" ? (
+          <div className="mb-6 rounded-lg border bg-gray-50 p-4 text-sm text-gray-700">
+            <p className="font-medium">Cartão via Stripe</p>
+            <p>Você preencherá os dados do cartão na próxima etapa.</p>
+          </div>
+        ) : <>
         {/* Payment Methods */}
         <div className={`grid gap-2 mb-6 ${viewMode === "mobile" ? "grid-cols-2" : "grid-cols-3"}`}>
           {paymentSettings.enablePix && (
@@ -986,6 +986,8 @@ export default function CheckoutBuilder() {
             </p>
           </div>
         )}
+
+        </>}
 
         {/* Order Bumps — no preview aparecem sempre (no checkout real, só após
             selecionar a forma de pagamento) para o admin ver o que configura */}
@@ -1822,14 +1824,28 @@ export default function CheckoutBuilder() {
                       <SelectContent>
                         <SelectItem value="mercadopago">Mercado Pago</SelectItem>
                         <SelectItem value="stripe">Stripe</SelectItem>
-                        <SelectItem value="pagarme">Pagar.me</SelectItem>
-                        <SelectItem value="efi">Efi Pay</SelectItem>
+                        <SelectItem disabled value="pagarme">Pagar.me</SelectItem>
+                        <SelectItem disabled value="efi">Efi Pay</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
                 </CardContent>
               </Card>
 
+              {paymentSettings.gateway === "stripe" ? (
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-lg">Cartão via Stripe</CardTitle>
+                    <CardDescription>Pagamento à vista ou assinatura, conforme a oferta. O formulário da Stripe abre dentro do checkout.</CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <p className="text-sm">{stripeConfig?.configured
+                      ? "Chaves salvas em modo de " + (stripeConfig.sandbox ? "teste." : "produção.")
+                      : "Configure as chaves da Stripe para habilitar a cobrança."}</p>
+                    <Button variant="outline" asChild><Link to="/admin/integrations">Abrir integrações</Link></Button>
+                  </CardContent>
+                </Card>
+              ) : <>
               <Card>
                 <CardHeader>
                   <div className="flex items-center justify-between">
@@ -2037,6 +2053,7 @@ export default function CheckoutBuilder() {
 
                 </CardContent>
               </Card>
+              </>}
             </TabsContent>
           </Tabs>
         </div>

@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { paymentsApi, type ProcessPaymentData, type ClaimFreeData, type StripeConfig } from '@/lib/api/payments';
+import { paymentsApi, type ProcessPaymentData, type ClaimFreeData, type StripeConfig, type StripeKeys } from '@/lib/api/payments';
 import { toast } from 'sonner';
 
 export const useMercadoPagoConfig = () => {
@@ -63,13 +63,13 @@ export const useDisconnectStripe = () => {
 export const useSaveStripeConfig = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (config: { secretKey: string }) => paymentsApi.saveStripeConfig(config),
+    mutationFn: (config: StripeKeys) => paymentsApi.saveStripeConfig(config),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['stripe-config'] });
       toast.success('Configuração do Stripe salva!');
     },
-    onError: () => {
-      toast.error('Erro ao salvar configuração do Stripe');
+    onError: (error: { response?: { data?: { error?: string } } }) => {
+      toast.error(error.response?.data?.error || 'Erro ao salvar configuração da Stripe');
     },
   });
 };

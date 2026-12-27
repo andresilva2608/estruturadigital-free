@@ -16,8 +16,20 @@ export interface MercadoPagoConfig {
 
 export interface StripeConfig {
   configured: boolean;
-  hasSecretKey: boolean;
-  connectionStatus?: 'connected' | 'error' | 'unconfigured';
+  sandbox: boolean;
+  webhookUrl: string;
+}
+
+export interface StripeKeys {
+  secretKey: string;
+  publicKey: string;
+  webhookSecret: string;
+}
+
+export interface StripeSession {
+  orderId: string;
+  clientSecret: string;
+  publicKey: string;
 }
 
 export interface CheckoutData {
@@ -59,6 +71,7 @@ export interface CheckoutData {
     name: string;
   };
   payment: {
+    gateway: "stripe" | "mercadopago";
     publicKey: string;
     sandbox: boolean;
   };
@@ -167,8 +180,13 @@ export const paymentsApi = {
   },
 
   // Save Stripe config
-  saveStripeConfig: async (config: { secretKey: string }): Promise<void> => {
+  saveStripeConfig: async (config: StripeKeys): Promise<void> => {
     await api.post('/payments/stripe-config', config);
+  },
+
+  startStripe: async (buyer: Omit<ProcessPaymentData, 'paymentMethod' | 'issuerId' | 'cardToken' | 'installments'> & { attemptId: string }): Promise<StripeSession> => {
+    const { data } = await api.post('/payments/stripe-session', buyer);
+    return data;
   },
 
   // Get checkout data (public)

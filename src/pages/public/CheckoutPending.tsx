@@ -1,9 +1,14 @@
-import { useSearchParams } from "react-router-dom";
+import { useOrderStatus } from "@/hooks/usePayments";
+import { Navigate, useSearchParams } from "react-router-dom";
 import { Clock, Mail, RefreshCw } from "lucide-react";
 
 export default function CheckoutPending() {
   const [searchParams] = useSearchParams();
   const orderId = searchParams.get("orderId");
+
+  const { data, refetch, isFetching } = useOrderStatus(orderId || "", { enabled: !!orderId, refetchInterval: 10000 });
+  if (data?.status === "paid") return <Navigate replace to={"/checkout/success?orderId=" + encodeURIComponent(orderId!)} />;
+  if (data?.status === "failed" || data?.status === "cancelled") return <Navigate replace to="/checkout/failure" />;
 
   return (
     <div className="min-h-screen bg-background flex items-center justify-center p-4">
@@ -37,7 +42,8 @@ export default function CheckoutPending() {
         )}
 
         <button
-          onClick={() => window.location.reload()}
+          disabled={!orderId || isFetching}
+          onClick={() => refetch()}
           className="inline-flex items-center gap-2 bg-primary text-primary-foreground px-6 py-3 rounded-lg font-medium hover:bg-primary/90 transition-colors"
         >
           <RefreshCw className="h-4 w-4" />

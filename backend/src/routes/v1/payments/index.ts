@@ -1,3 +1,6 @@
+import Stripe from 'stripe';
+import { rateLimit } from 'express-rate-limit';
+import { protectKeys, startStripeSession, stripeAccount, stripeCredentials, stripeKeys, usesStripe } from '../../../services/stripe-checkout';
 import { projectCheckoutOrigins } from '../../../utils/checkout-meta-origin';
 import { FieldValue } from 'firebase-admin/firestore';
 import { publicCheckoutSettings, publicProductCheckout, publicTrackingConfig } from '../../../utils/public-project-settings';
@@ -312,7 +315,7 @@ async function buildCheckoutPayload(db: any, offerId: string) {
         description: offerData.description,
         installments: offerData.installments,
         pixDiscount: offerData.pixDiscount,
-        period: offerData.subscriptionConfig?.period || null,
+        period: offerData.subscriptionConfig?.period || (offerData.billingType === 'yearly' ? 'annual' : null),
         trialDays: offerData.subscriptionConfig?.trialDays || 0,
         manualRenewal: offerData.subscriptionConfig?.manualRenewal === true,
       },
@@ -339,7 +342,8 @@ async function buildCheckoutPayload(db: any, offerId: string) {
         name: companyData.name,
       },
       payment: {
-        publicKey: mpPublicKey,
+        gateway: usesStripe(productData) ? 'stripe' : 'mercadopago',
+        publicKey: usesStripe(productData) ? '' : mpPublicKey,
         sandbox: mpSandbox,
       },
       tracking: publicTrackingConfig(trackingConfig),
@@ -367,6 +371,9 @@ router.post('/create-preference', async (req: Request, res: Response) => {
 
     const { offer: offerData, product: productData, companyId, projectId } = result;
 
+    if (usesStripe(productData)) {
+      return res.status(409).json({ error: 'Esta oferta usa Stripe. Recarregue o checkout.' });
+    }
     // Get MP access token: product-level override takes precedence over company global
     const companyDoc = await db.collection('companies').doc(companyId).get();
     const company = companyDoc.data();
@@ -472,6 +479,59 @@ router.post('/create-preference', async (req: Request, res: Response) => {
   }
 });
 
+const stripeRequest = z.object({
+  offerId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
+  attemptId: z.string().uuid(),
+  customerName: z.string().trim().min(2).max(180),
+  customerEmail: z.string().trim().toLowerCase().email().max(254),
+  customerCpf: z.string().regex(/^\d{11}$/),
+  customerPhone: z.string().regex(/^\d{10,15}$/),
+  orderBumpIds: z.array(z.string()).max(0).optional(),
+  tracking: z.record(z.unknown()).optional(),
+}).strict();
+
+router.post('/stripe-session', rateLimit({ windowMs: 60000, max: 20 }), async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const parsed = stripeRequest.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'Confira os dados do comprador.' });
+  const { attemptId, tracking, orderBumpIds, ...buyer } = parsed.data;
+  try {
+    const db = getDb();
+    const result = await findOffer(db, buyer.offerId);
+    if (!result || result.offer.isActive === false || result.product.settings?.isFree || !usesStripe(result.product)) {
+      return res.status(409).json({ error: 'Oferta indisponível para Stripe. Recarregue o checkout.' });
+    }
+    const { offer, product, companyId, projectId } = result;
+    const amount = Math.round(parsePrice(offer.price) * 100) / 100;
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return res.status(400).json({ error: 'Valor da oferta inválido.' });
+    }
+    const account = await stripeAccount(db, companyId);
+    if (!account) return res.status(503).json({ error: 'Pagamento por cartão indisponível no momento.' });
+    const recurring = isSubscriptionOffer(offer);
+    const manualRenewal = recurring && offer.subscriptionConfig?.manualRenewal === true;
+    const { browserReceiptHash, ...otherTracking } = tracking || {};
+    const observe = result.project.settings?.checkout?.browserMetaMatching === true
+      && typeof browserReceiptHash === 'string' && /^[a-f0-9]{64}$/.test(browserReceiptHash);
+    const order = {
+      ...buyer, companyId, projectId, productId: product.id, amount, originalAmount: amount,
+      recurring, manualRenewal, accessDurationMonths: recurring ? periodMonths(offer) : 0,
+      period: recurring ? offer.subscriptionConfig?.period || (offer.billingType === 'yearly' ? 'annual' : 'monthly') : null,
+      trialDays: recurring && !manualRenewal ? Number(offer.subscriptionConfig?.trialDays || 0) : 0,
+      tracking: {
+        ...otherTracking, ...(observe && { browserReceiptHash }),
+        client_ip: req.ip || null, user_agent: req.get('User-Agent') || null,
+        event_source_url: metaSourceUrl(tracking?.event_source_url) || null,
+      },
+    };
+    const session = await startStripeSession(db, account.client, order, attemptId, product.name + ' - ' + offer.name);
+    if (!session) return res.status(409).json({ error: 'Sessão encerrada. Confira seu e-mail antes de tentar novamente.' });
+    res.json({ ...session, publicKey: account.publicKey });
+  } catch {
+    res.status(502).json({ error: 'Não foi possível iniciar o pagamento pela Stripe. Tente novamente.' });
+  }
+});
+
 // POST /api/v1/payments/process - Transparent Checkout (direct payment via MP API v1)
 router.post('/process', async (req: Request, res: Response) => {
   try {
@@ -502,6 +562,9 @@ router.post('/process', async (req: Request, res: Response) => {
     const observeBrowser = result.project.settings?.checkout?.browserMetaMatching === true
       && typeof browserReceiptHash === 'string' && /^[a-f0-9]{64}$/.test(browserReceiptHash);
 
+    if (usesStripe(productData)) {
+      return res.status(409).json({ error: 'Esta oferta usa Stripe. Recarregue o checkout.' });
+    }
     // Get MP access token: product-level override takes precedence over company global
     const rawMpToken2 =
       productData?.paymentConfig?.mercadoPago?.accessToken ||
@@ -984,7 +1047,7 @@ router.get('/status/:orderId', async (req: Request, res: Response) => {
     const order = orderDoc.data();
 
     // If still pending, check MP for latest status
-    if (order.status === 'pending' && order.paymentId) {
+    if (order.status === 'pending' && order.paymentProvider !== 'stripe' && order.paymentId) {
       const companyDoc = await db.collection('companies').doc(order.companyId).get();
       const rawToken = companyDoc.data()?.integrations?.mercadoPago?.accessToken;
       const mpAccessToken = rawToken ? decryptSecret(rawToken) : null;
@@ -1037,7 +1100,7 @@ router.get('/status/:orderId', async (req: Request, res: Response) => {
     }
 
     res.json({
-      status: order.status,
+      status: order.fulfillmentUntil !== undefined && order.status === 'paid' && !order.fulfilledAt ? 'pending' : order.status,
       paidAt: order.paidAt || null,
 
     });
@@ -1671,8 +1734,14 @@ export async function grantCustomerAccess(db: any, ref: any, payment: any, order
       .get();
 
     let customerId: string;
-
-    if (existingSnap.empty) {
+    // A Stripe pode reenviar o evento depois de uma falha parcial. Grave cada
+    // efeito financeiro e de acesso no mesmo lote que seu marcador no pedido.
+    const stripeOrder = payment.provider === 'stripe' && orderId ? db.collection('orders').doc(orderId) : null;
+    const processed = stripeOrder ? (await stripeOrder.get()).data() : null;
+    if (processed?.accessFlowCompletedAt) return;
+    if (processed?.creditedCustomerId) {
+      customerId = processed.creditedCustomerId;
+    } else if (existingSnap.empty) {
       const customerData = {
         name: resolvedName,
         email: customerEmail,
@@ -1688,8 +1757,16 @@ export async function grantCustomerAccess(db: any, ref: any, payment: any, order
         engagement: 'low',
         ...(convertedLeadId ? { leadId: convertedLeadId, convertedFromLeadAt: new Date().toISOString() } : {}),
       };
-      const customerRef = await db.collection('customers').add(customerData);
+      const customerRef = db.collection('customers').doc();
       customerId = customerRef.id;
+      if (stripeOrder) {
+        const batch = db.batch();
+        batch.create(customerRef, customerData);
+        batch.update(stripeOrder, { creditedCustomerId: customerId });
+        await batch.commit();
+      } else {
+        await customerRef.set(customerData);
+      }
     } else {
       const existingDoc = existingSnap.docs[0];
       const existingData = existingDoc.data();
@@ -1711,7 +1788,14 @@ export async function grantCustomerAccess(db: any, ref: any, payment: any, order
       }
 
 
-      await existingDoc.ref.update(updates);
+      if (stripeOrder) {
+        const batch = db.batch();
+        batch.update(existingDoc.ref, { ...updates, totalSpent: FieldValue.increment(payment.transaction_amount || 0) });
+        batch.update(stripeOrder, { creditedCustomerId: customerId });
+        await batch.commit();
+      } else {
+        await existingDoc.ref.update(updates);
+      }
     }
 
     // Resolve a validade do acesso: usa accessExpiresAt explícito ou deriva do pedido
@@ -1733,6 +1817,7 @@ export async function grantCustomerAccess(db: any, ref: any, payment: any, order
           autoRenew = false; // PIX/boleto pré-pago → renovação manual (lembrete por e-mail)
         }
       } catch (e) {
+        if (stripeOrder) throw e;
         console.warn('[grantAccess] Could not resolve access expiry from order:', e);
       }
     }
@@ -1753,7 +1838,19 @@ export async function grantCustomerAccess(db: any, ref: any, payment: any, order
       .collection('enrollments').doc(productId);
 
     const enrollmentDoc = await enrollmentRef.get();
-    if (!enrollmentDoc.exists) {
+    if (stripeOrder) {
+      if (!processed?.accessGrantedAt) {
+        const now = new Date().toISOString();
+        const batch = db.batch();
+        batch.set(enrollmentRef, {
+          customerId, productId, projectId, companyId, status: 'active', updatedAt: now,
+          ...(!enrollmentDoc.exists && { progress: 0, completedLessons: [], createdAt: now }),
+          ...accessFields,
+        }, { merge: true });
+        batch.update(stripeOrder, { accessGrantedAt: now });
+        await batch.commit();
+      }
+    } else if (!enrollmentDoc.exists) {
       await enrollmentRef.set({
         customerId,
         productId,
@@ -1932,8 +2029,6 @@ export async function grantCustomerAccess(db: any, ref: any, payment: any, order
       }
     }
 
-    console.log(`[Webhook MP] Granted access: customer=${customerId} product=${productId}`);
-
     // Push the sale to the company's admin devices (works with screen off). Non-blocking.
     try {
       const valor = `R$ ${Number(payment.transaction_amount || 0).toLocaleString('pt-BR', {
@@ -1980,7 +2075,9 @@ export async function grantCustomerAccess(db: any, ref: any, payment: any, order
         console.warn('[grantAccess] Não foi possível registrar a conversão Meta.');
       }
     }
+    if (stripeOrder) await stripeOrder.update({ accessFlowCompletedAt: new Date().toISOString() });
   } catch (err) {
+    if (payment.provider === 'stripe') throw err;
     console.error('[Webhook MP] Grant access error:', err);
   }
 }
@@ -2489,42 +2586,35 @@ router.get('/product-config/:productId', authMiddleware(['admin', 'superadmin'])
 // POST /api/v1/payments/stripe-config - Save Stripe config for the company
 router.post('/stripe-config', authMiddleware(['admin', 'superadmin']), tenantMiddleware(false), validateTenantAccess(), async (req: Request, res: Response) => {
   try {
-    const configSchema = z.object({
-      secretKey: z.string().min(1),
-    });
-
-    const config = configSchema.parse(req.body);
+    const parsed = stripeKeys.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Confira as três chaves e use o mesmo ambiente.' });
+    const keys = parsed.data;
+    const stripe = new Stripe(keys.secretKey, { timeout: 10000, maxNetworkRetries: 0 });
+    await stripe.balance.retrieve();
     const db = getDb();
-
-    await db.collection('companies').doc(req.companyId!).update({
-      'integrations.stripeSecretKey': encryptSecret(config.secretKey),
-      updatedAt: new Date().toISOString(),
-    });
-
+    const batch = db.batch();
+    batch.set(stripeCredentials(db, req.companyId!), protectKeys(keys));
+    batch.update(db.collection('companies').doc(req.companyId!), { 'integrations.stripeSecretKey': FieldValue.delete() });
+    await batch.commit();
     res.json({ success: true });
   } catch (error) {
-    console.error('Save Stripe config error:', error);
-    if (error instanceof z.ZodError) {
-      return res.status(400).json({ error: 'Invalid request', details: error.errors });
+    if (error instanceof Stripe.errors.StripeAuthenticationError) {
+      return res.status(400).json({ error: 'A Stripe recusou a chave secreta.' });
     }
-    res.status(500).json({ error: 'Failed to save Stripe configuration' });
+    res.status(502).json({ error: 'Não foi possível validar e salvar as chaves da Stripe.' });
   }
 });
 
 // GET /api/v1/payments/stripe-config - Get Stripe config status
 router.get('/stripe-config', authMiddleware(['admin', 'superadmin']), tenantMiddleware(false), validateTenantAccess(), async (req: Request, res: Response) => {
   try {
-    const db = getDb();
-    const doc = await db.collection('companies').doc(req.companyId!).get();
-    const company = doc.data();
-    const stripeSecretKey = company?.integrations?.stripeSecretKey;
-
-    const connectionStatus = stripeSecretKey ? 'connected' : 'unconfigured';
-
+    const config = (await stripeCredentials(getDb(), req.companyId!).get()).data();
+    const configured = Boolean(config?.secretKey && config.publicKey && config.webhookSecret);
+    const origin = process.env.PUBLIC_API_ORIGIN || 'http://localhost:8080';
     res.json({
-      configured: !!stripeSecretKey,
-      hasSecretKey: !!stripeSecretKey,
-      connectionStatus,
+      configured,
+      sandbox: config?.publicKey?.startsWith('pk_test_') ?? true,
+      webhookUrl: new URL('/api/v1/webhooks/stripe/' + encodeURIComponent(req.companyId!), origin).toString(),
     });
   } catch (error) {
     console.error('Get Stripe config error:', error);
@@ -2553,10 +2643,10 @@ router.delete('/stripe-config', authMiddleware(['admin', 'superadmin']), tenantM
   try {
     const db = getDb();
     const { FieldValue } = await import('firebase-admin/firestore');
-    await db.collection('companies').doc(req.companyId!).update({
-      'integrations.stripeSecretKey': FieldValue.delete(),
-      updatedAt: new Date().toISOString(),
-    });
+    const batch = db.batch();
+    batch.delete(stripeCredentials(db, req.companyId!));
+    batch.update(db.collection('companies').doc(req.companyId!), { 'integrations.stripeSecretKey': FieldValue.delete() });
+    await batch.commit();
     res.json({ success: true });
   } catch (error) {
     console.error('Disconnect Stripe error:', error);

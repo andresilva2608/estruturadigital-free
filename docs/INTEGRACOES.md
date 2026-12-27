@@ -3,7 +3,7 @@
 ## Firebase e hospedagem
 
 1. Crie um Firebase próprio, com Firestore em modo nativo. Publique `firestore.rules` e `firestore.indexes.json` no projeto. Configure os buckets da instalação se usar uploads.
-2. Use as credenciais de serviço do próprio projeto no backend. Preencha as variáveis de `backend/.env.example`, incluindo `GOOGLE_PROJECT_ID`, `FRONTEND_URL`, `PUBLIC_API_ORIGIN` e `ALLOWED_ORIGINS`. Gere chaves exclusivas para sessão e criptografia. Em produção, configure as variáveis no ambiente protegido do servidor e deixe `FIRESTORE_EMULATOR_HOST` ausente.
+2. Use as credenciais de serviço do próprio projeto no backend. Use `backend/.env.example` como modelo e preencha as variáveis em `backend/.env`, incluindo `GOOGLE_PROJECT_ID`, `FRONTEND_URL`, `PUBLIC_API_ORIGIN` e `ALLOWED_ORIGINS`. Gere chaves exclusivas para sessão e criptografia. Em produção, configure as variáveis no ambiente protegido do servidor e deixe `FIRESTORE_EMULATOR_HOST` ausente.
 3. Rode `npm ci --prefix backend`, `npm --prefix backend run build -- --noEmitOnError` e `NODE_ENV=production npm --prefix backend start`. Crie o administrador com `npm run admin:init` usando a configuração dessa instância.
 4. Rode `npm ci` e `npm run build`. Hospede `dist/` como site estático, com fallback para `index.html` nas rotas do aplicativo. Se usar um único domínio, encaminhe `/api/` ao backend. Em domínios separados, compile com `VITE_API_BASE_URL` apontando para a URL HTTPS da API terminada em `/api/v1` e autorize a origem do painel no backend.
 
@@ -22,6 +22,24 @@ Confira os dois testes na caixa de entrada do administrador e clique em **Usar p
 2. Abra **Integrações → Mercado Pago**. Preencha as chaves, marque **Ambiente de teste** e clique em **Testar e salvar**.
 3. Cadastre a **URL de notificações** exibida no painel na sua aplicação do Mercado Pago. Configure `MP_WEBHOOK_SIGNING_SECRET` no backend com a chave de assinatura da aplicação. [Webhooks do Checkout Transparente](https://www.mercadopago.com.br/developers/en/docs/checkout-api-payments/additional-content/your-integrations/notifications/webhooks)
 4. Em **Projetos** e **Produtos**, cadastre seu conteúdo, crie uma oferta e abra o checkout. Faça uma compra de teste e confirme o pedido, o webhook e o acesso na área do aluno.
+
+## Checkout da Stripe
+
+Cada instalação começa desconectada. Use a sua própria conta e comece pelo ambiente de testes. A Stripe recebe os dados do cartão no [formulário incorporado](https://docs.stripe.com/payments/checkout/custom-success-page?payment-ui=embedded-page). O servidor calcula o valor em reais a partir da oferta.
+
+1. Configure `PUBLIC_API_ORIGIN` com a origem HTTPS pública da API. Em **Admin → Integrações → Stripe**, copie a URL de notificações.
+2. No painel da Stripe, crie um [destino de eventos](https://docs.stripe.com/webhooks) para essa URL. Use eventos completos da conta e a versão de API `2026-12-16.endive` usada pelo SDK deste projeto. Selecione `checkout.session.completed`, `checkout.session.expired` e `invoice.paid`. Para confirmação assíncrona de sessões externas, inclua `checkout.session.async_payment_succeeded` e `checkout.session.async_payment_failed`.
+3. Em **Integrações → Stripe**, informe a chave publicável, a chave secreta e o segredo de assinatura do destino, todos do mesmo ambiente e da mesma conta. Clique em **Validar chave secreta e salvar**. A consulta valida a chave secreta. A compra de teste verifica a chave publicável e a entrega do webhook.
+4. Em **Produtos → Checkout → Pagamento**, selecione **Stripe** como gateway principal e salve. Crie uma oferta ativa. A opção de cartão cobra o valor integral da oferta. Para Pix, boleto ou parcelamento pelo checkout, escolha Mercado Pago.
+5. Faça uma [compra de teste](https://docs.stripe.com/testing) e confira a entrega do evento, o pedido pago, a matrícula e o e-mail de acesso. Configure antes o [provedor de e-mail](#resend-e-brevo). Sem confirmação do webhook, o pedido fica pendente. Para produção, repita a configuração com as chaves e o destino de produção.
+
+**Assinaturas.** O período pode ser mensal, trimestral, semestral ou anual. A renovação automática usa a assinatura da Stripe. Um período grátis libera acesso temporário quando a assinatura entra em teste. Cada [fatura de renovação paga](https://docs.stripe.com/billing/subscriptions/webhooks) atualiza a validade. Na renovação manual, a cobrança é avulsa e o acesso vale pelo período contratado. Gerencie cancelamentos e reembolsos na Stripe. Este fluxo não revoga automaticamente matrículas por reembolso.
+
+**Instalações anteriores.** Cadastre novamente as três chaves no painel. O checkout usa apenas as credenciais da empresa salvas nessa instalação. Para compras avulsas externas, a sessão paga deve estar em reais e conter os metadados `projectId`, `productId` e `offerId` de uma oferta da empresa com o mesmo valor. Reserve `orderId` para as sessões iniciadas pelo checkout interno.
+
+**Desconectar.** Use **Integrações → Stripe → Desconectar** para remover as chaves da instalação. Isso interrompe novas cobranças pelo checkout e o recebimento de confirmações. Assinaturas já criadas continuam na Stripe até serem canceladas. Remova também o destino de eventos na conta se encerrar a integração.
+
+**Teste local sem credenciais.** Com um emulador Firestore descartável e vazio em `127.0.0.1:8081`, execute `STRIPE_TEST_EMULATOR=127.0.0.1:8081 npm --prefix backend test`. O teste usa o projeto de demonstração, chaves fictícias, eventos assinados localmente e respostas simuladas da Stripe.
 
 ## Criar o app e conectar o Meta Ads
 
